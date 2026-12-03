@@ -1,64 +1,68 @@
 # Code Review Completo — Retro Car Dash
 
 - **Fecha:** 2026-12-03
-- **Revisor:** Gemini 4 Neon (Antigravity) vía T3
+- **Revisor inicial:** Gemini 4 Neon (Antigravity) vía T3
+- **Segunda revisión (arquitecto):** Claude Opus 5.5
 - **Commit revisado:** `2aed7b4` (`main`)
 - **Alcance:** `MainActivity.kt` (1.665 líneas), `app/build.gradle.kts`, `gradle/libs.versions.toml`, `AndroidManifest.xml`, `keepRules/rules.keep`, `themes.xml`, `AGENTS.md`, `README.md`, `docs/PROJECT_CONTEXT.md`, `docs/MASTER_PLAN.md`, `docs/IMPLEMENTATION_LOG.md`.
 - **Nota metodológica:** Solo inspección estática (sin compilar ni ejecutar tests, siguiendo `AGENTS.md`). Lo que requiere validación en dispositivo o dependencias compiladas se marca explícitamente como *"a verificar"*.
 
 ## Resumen ejecutivo
 
-La app tiene una base funcional sólida y decisiones de UX claras para la Samsung Galaxy Tab A11, pero el desarrollo iterativo por múltiples modelos dejó un monolito (`MapScreen` de ~960 líneas dentro de `MainActivity.kt` de 1.665 líneas) con bugs de ciclo de vida/recomposición, código muerto y duplicación de parches. Se relevaron **36 hallazgos** (**7 Alta**, **19 Media**, **10 Baja**).
+La app tiene una base funcional sólida y decisiones de UX claras para la Samsung Galaxy Tab A11, pero el desarrollo iterativo por múltiples modelos dejó un monolito (`MapScreen` de ~960 líneas dentro de `MainActivity.kt` de 1.665 líneas) con bugs reales de navegación/estado, código muerto y duplicación de parches. Tras la primera auditoría (36 hallazgos) y la **segunda revisión por Claude Opus 5.5** (recalibración de severidades, correcciones de diagnóstico y 3 hallazgos nuevos), el total queda en **39 hallazgos** con severidad ajustada: **2 Alta**, **21 Media**, **16 Baja**.
 
-Los 5 hallazgos más importantes son:
-1. **`BUG-01` (Alta):** `AndroidView(update = ...)` ejecuta `getMapAsync`, `setStyle` y registra `OnMoveListener`/`OnMapClickListener` en cada recomposición (fuga de listeners y reinicios del mapa).
-2. **`PERF-01` (Alta):** `MapScreen` recompone toda la jerarquía cada 500 ms (incluso por `currentSpeedKmh`, que ni siquiera se renderiza), agravando `BUG-01` en la Tab A11 de 4 GB.
-3. **`BUG-02` (Alta):** `mapView.onDestroy()` se llama dos veces en `ON_DESTROY` + `onDispose` y los listeners del mapa nunca se desregistran.
-4. **`BUG-04` (Alta):** El TTS turn-by-turn colisiona claves por texto repetido, evalúa maniobras ya pasadas en línea recta y `fetchRoute` carece de cancelación ante taps concurrentes.
-5. **`BUILD-01` (Alta):** `release` compila con `isMinifyEnabled = false` y `material-icons-extended` completo sin recortar (~20–30 MB extra) ni `keepRules` configuradas.
+Los 5 hallazgos más importantes (según impacto real manejando) son:
+1. **`BUG-04` (Alta):** El TTS turn-by-turn corre un loop paralelo por distancia en línea recta contra todas las maniobras y colisiona claves por texto repetido; debe eliminarse y reutilizar `nextManeuverIndex`/`nextManeuverDistance` ya calculados, además de cancelar `fetchRoute` concurrente.
+2. **`BUG-06` (Alta):** Fallo silencioso al elegir destino (sin red, sin fix GPS o error HTTP): cierra el buscador sin avisar nada, el problema más visible en el auto.
+3. **`BUG-10` (Media):** Además de que el ETA se corre hacia adelante cada minuto, los minutos y km restantes nunca disminuyen durante el viaje; y una ruta sin maniobras oculta el botón cancelar.
+4. **`BUG-07` (Media):** `isSearching` queda trabado en `true` si el usuario borra el texto por debajo de 2 caracteres mientras Photon responde.
+5. **`BUG-01` (Media):** `AndroidView(update = ...)` contiene todo el setup de MapLibre (`getMapAsync`, `setStyle`, listeners); patrón frágil aunque hoy latente, conviene moverlo a inicialización única.
 
 ---
 
 ## Tabla de hallazgos
 
-| ID | Severidad | Ubicación | Resumen |
-|----|-----------|-----------|---------|
-| `BUG-01` | Alta | `MainActivity.kt:665-780` (`AndroidView.update`) | Reinicializa `setStyle` y acumula listeners de mapa en cada recomposición |
-| `BUG-02` | Alta | `MainActivity.kt:377-381, 600-616` | Doble llamada a `mapView.onDestroy()` y listeners sin desregistrar |
-| `BUG-03` | Alta | `MainActivity.kt:1392-1425` (`decodePolyline`) | Sin chequeo de límites `index < len`; posible `StringIndexOutOfBoundsException` |
-| `BUG-04` | Alta | `MainActivity.kt:405-447, 850-883` | Colisión de claves TTS, anuncio de maniobras pasadas y race condition en `fetchRoute` |
-| `BUG-05` | Media | `MainActivity.kt:168-186` (`onCreate`) | Immersive fullscreen solo en `onCreate`; riesgo de pérdida tras `RecognizerIntent` *(a verificar)* |
-| `BUG-06` | Media | `MainActivity.kt:851-882, 1300-1389` | `fetchRoute` silencia errores HTTP/excepciones, no usa `.use` en `outputStream`, `destination` prematuro |
-| `BUG-07` | Media | `MainActivity.kt:318-350` (`LaunchedEffect`) | `isSearching` queda trabado en `true` si el texto baja de 2 chars durante búsqueda |
-| `BUG-08` | Media | `MainActivity.kt:637-662` (`LaunchedEffect`) | No observa `mapLibreMapInstance` y usa `LineString` vacío al cancelar ruta |
-| `BUG-09` | Media | `MainActivity.kt:285-297` (`DisposableEffect`) | `tts.value` no se nulifica en `onDispose`; `setLanguage("es-AR")` sin fallback |
-| `BUG-10` | Media | `MainActivity.kt:931, 1002-1006` | ETA estático se corre al futuro; ruta sin maniobras oculta botón cancelar |
-| `BUG-11` | Baja | `MainActivity.kt:396, 442, 528, 583, 1291, 1382, 1479` | `catch (e: Exception)` en corutinas atrapa `CancellationException` |
-| `BUG-12` | Baja | `MainActivity.kt:1220, 1249-1251` (`searchPlaces`) | Filtro AR post-query con `limit=8` puede recortar todos los resultados |
-| `INV-01` | Alta | `MainActivity.kt:1544` (`KeyboardKey`) | Usa `DashColors.DISPLAY_BG` directamente fuera de `DisplayBox` |
-| `INV-02` | Media | `MainActivity.kt:9, 705-706, 891` | Colores inline (`DarkGray`, `#FFFFFF`, `#000000`) y colisión `android.graphics.Color` |
-| `INV-03` | Media | `MainActivity.kt:372, 443, 529, 923, 1292` | 5 llamadas `Log.e` sin guard `BuildConfig.DEBUG` |
-| `INV-04` | Media | `MainActivity.kt:1005, 1011, 1038, 1122, 1328` | `contentDescription` en inglés, `Locale.getDefault()` y `es-ES` sin documentar |
-| `INV-05` | Baja | `AndroidManifest.xml:7`, `MainActivity.kt:1507-1510` | `ACCESS_COARSE_LOCATION` y `useDefaultLocationEngine(true)` vs "GPS único" *(a verificar)* |
-| `INV-06` | Baja | `values*/themes.xml`, `MainActivity.kt:847-894` | Tema `DarkActionBar` con colores purple/teal en cold start; filas de resultados < 48dp |
-| `PERF-01` | Alta | `MainActivity.kt:212-1172` (`MapScreen`) | Recomposición de toda la pantalla cada 500 ms (incluye `currentSpeedKmh` muerto) |
-| `PERF-02` | Media | `MainActivity.kt:122-136, 685, 698, 1004, 1468, 1587` | Allocations en recomposición/loops (`SimpleDateFormat`, `DashTextStyles`, `rows`, keywords) |
-| `PERF-03` | Media | `MainActivity.kt:321, 554-598, 1459` | Frecuencia Nominatim en ruta (~20 req/min), `User-Agent` incompleto, debounce Photon 400 ms |
-| `PERF-04` | Baja | `MainActivity.kt:300-598` | 5 polling loops en `Dispatchers.Main` (incluso sin ruta; fallback haversine en UI thread) |
-| `PERF-05` | Baja | `MainActivity.kt:228, 234, 238, 1349-1360` | Estados calculados/retenidos sin uso (`currentSpeedKmh`, `destination`, `routeInstructions`) |
-| `SIMP-01` | Media | `MainActivity.kt:26, 63, 197, 206, 210, 228-238, 384-402, 1213` | Código, estados, parámetro `apiKey` de `searchPlaces` e imports muertos |
-| `SIMP-02` | Media | `MainActivity.kt:625-629, 742-770, 865-873, 1023-1168, 1175-1207, 1513-1531` | Lógica de cámara triplicada, bloque calle+volumen duplicado y reset de ruta incompleto |
-| `SIMP-03` | Media | `MainActivity.kt:212-1172` (`MapScreen`) | Composable único de ~960 líneas con demasiadas responsabilidades |
-| `SIMP-04` | Baja | `MainActivity.kt:145-146, 792, 940, 1095` y otros | Magic numbers y constantes `BAR_HEIGHT_*_DP` declaradas pero no usadas en UI |
-| `SIMP-05` | Baja | `MainActivity.kt:237, 251, 339, 1282, 1652-1654` | Nombres legacy (`showSearchSheet`), unidades mixtas, string mágico y params `Int` vs `Dp` |
-| `ARQ-01` | Media | `MainActivity.kt` (completo) | Propuesta de modularización en paquetes `model/`, `net/`, `nav/`, `ui/` sin cambio funcional |
-| `BUILD-01` | Alta | `app/build.gradle.kts:33-37, 58`, `keepRules/rules.keep` | Release sin R8/minify, `keepRules` vacío y `material-icons-extended` completo |
-| `BUILD-02` | Media | `app/build.gradle.kts:6-16, 30`, `MainActivity.kt:1310` | `STADIA_MAPS_API_KEY` en `BuildConfig`/query string y parser manual frágil de `local.properties` |
-| `BUILD-03` | Media | `app/build.gradle.kts:48-64`, `gradle/libs.versions.toml` | Deps sin uso (`appcompat`, `material`, `ui-tooling-preview`), catálogo parcial y versiones dispares |
-| `BUILD-04` | Baja | `app/build.gradle.kts:26-27`, `AndroidManifest.xml:10`, `ExampleUnitTest.kt` | `versionName = "1.0"` desalineado, `allowBackup = true` y sin tests unitarios reales |
-| `DOC-01` | Media | `docs/PROJECT_CONTEXT.md:56, 61-86, 94` | Aún documenta `ColorCalibrationScreen`, `ModalBottomSheet`, `DashColors` parcial y `≈1500 líneas` |
-| `DOC-02` | Media | `AGENTS.md`, `docs/PROJECT_CONTEXT.md`, `docs/MASTER_PLAN.md` | Contradicciones sobre `ACCESS_COARSE_LOCATION`, `DISPLAY_BG` en `KeyboardKey`, `Locale` y umbral split |
-| `DOC-03` | Baja | `README.md`, `docs/MASTER_PLAN.md` | No reflejan la estética BMW v0.2.1 ni el overlay full-width de búsqueda |
+| ID | Sev. original | Sev. ajustada | Ubicación | Resumen |
+|----|---------------|---------------|-----------|---------|
+| `BUG-01` | Alta | Media | `MainActivity.kt:665-780` (`AndroidView.update`) | Setup de `setStyle` y listeners en `update` (patrón frágil, hoy latente) |
+| `BUG-02` | Alta | Media | `MainActivity.kt:377-381, 600-616` | Doble llamada a `mapView.onDestroy()` al cerrar la app y listeners sin desregistrar |
+| `BUG-03` | Alta | Baja | `MainActivity.kt:1392-1425` (`decodePolyline`) | Sin chequeo de límites `index < len`; Valhalla no trunca y ya se atrapa |
+| `BUG-04` | Alta | Alta | `MainActivity.kt:405-447, 850-883` | Loop de voz paralelo incorrecto + colisión de claves TTS; fusionar con loop del panel |
+| `BUG-05` | Media | Media | `MainActivity.kt:168-186` (`onCreate`) | Immersive fullscreen solo en `onCreate` *(a verificar en la tablet)* |
+| `BUG-06` | Media | Alta | `MainActivity.kt:851-882, 1300-1389` | Fallo silencioso al elegir destino (sin red / sin fix GPS / HTTP ≠ 200), sin aviso ni `.use` |
+| `BUG-07` | Media | Media | `MainActivity.kt:318-350` (`LaunchedEffect`) | `isSearching` queda trabado en `true` si el texto baja de 2 chars durante búsqueda |
+| `BUG-08` | Media | Media | `MainActivity.kt:637-662` (`LaunchedEffect`) | No observa `mapLibreMapInstance` y usa `LineString` vacío al cancelar ruta |
+| `BUG-09` | Media | Media | `MainActivity.kt:285-297` (`DisposableEffect`) | `tts.value` no se nulifica en `onDispose`; `setLanguage("es-AR")` sin fallback |
+| `BUG-10` | Media | Media | `MainActivity.kt:931, 1002-1012` | ETA se corre, minutos y km restantes nunca disminuyen; ruta sin maniobras oculta X |
+| `BUG-11` | Baja | Baja | `MainActivity.kt:396, 442, 528, 583, 1291, 1382, 1479` | `catch (e: Exception)` en corutinas atrapa `CancellationException` |
+| `BUG-12` | Baja | Baja | `MainActivity.kt:1220, 1249-1251` (`searchPlaces`) | Filtro AR post-query con `limit=8` puede recortar todos los resultados |
+| `NAV-01` | — *(nueva)* | Media | `MainActivity.kt:450-533` | Sin recálculo de ruta al desviarse; la ruta vieja sigue dibujada y guiando *(backlog)* |
+| `INV-01` | Alta | Baja | `MainActivity.kt:1544` (`KeyboardKey`) | Usa `DashColors.DISPLAY_BG` directamente fuera de `DisplayBox` (formalismo sin impacto visual) |
+| `INV-02` | Media | Media | `MainActivity.kt:9, 705-706, 891` | Colores inline (`DarkGray`, `#FFFFFF`, `#000000`) y colisión `android.graphics.Color` |
+| `INV-03` | Media | Media | `MainActivity.kt:372, 443, 529, 923, 1292` | 5 llamadas `Log.e` sin guard `BuildConfig.DEBUG` |
+| `INV-04` | Media | Media | `MainActivity.kt:1005, 1011, 1038, 1122, 1328` | `contentDescription` en inglés, `Locale.getDefault()` y `es-ES` sin documentar |
+| `INV-05` | Baja | Baja | `AndroidManifest.xml:7`, `MainActivity.kt:1507-1510` | `ACCESS_COARSE_LOCATION` y `useDefaultLocationEngine(true)` vs "GPS único" *(a verificar)* |
+| `INV-06` | Baja | Baja | `values*/themes.xml`, `MainActivity.kt:847-894` | Tema `DarkActionBar` con colores purple/teal en cold start; filas de resultados < 48dp |
+| `PERF-01` | Alta | Baja | `MainActivity.kt:212-1172` (`MapScreen`) | Diagnóstico corregido: Compose no recompone por `currentSpeedKmh` no leído; queda limpiar código muerto |
+| `PERF-02` | Media | Media | `MainActivity.kt:122-136, 685, 698, 1004, 1468, 1587` | Allocations en recomposición/loops (`SimpleDateFormat`, `DashTextStyles`, `rows`, keywords) |
+| `PERF-03` | Media | Media | `MainActivity.kt:321, 554-598, 1459` | `User-Agent` de Nominatim incompleto *(se rechaza subir intervalo a 6 s / 60 m)* |
+| `PERF-04` | Baja | Baja | `MainActivity.kt:300-598` | 5 polling loops en `Dispatchers.Main` (incluso sin ruta; fallback haversine en UI thread) |
+| `PERF-05` | Baja | Baja | `MainActivity.kt:228, 234, 238, 1349-1360` | Estados calculados/retenidos sin uso (`currentSpeedKmh`, `destination`, `routeInstructions`) |
+| `SIMP-01` | Media | Media | `MainActivity.kt:26, 63, 197, 206, 210, 228-238, 384-402, 1213` | Código, estados, parámetro `apiKey` de `searchPlaces` e imports muertos |
+| `SIMP-02` | Media | Media | `MainActivity.kt:625-629, 742-770, 865-873, 1023-1168, 1175-1207, 1513-1531` | Lógica de cámara triplicada, bloque calle+volumen duplicado y reset de ruta incompleto |
+| `SIMP-03` | Media | Media | `MainActivity.kt:212-1172` (`MapScreen`) | Composable único de ~960 líneas con demasiadas responsabilidades |
+| `SIMP-04` | Baja | Baja | `MainActivity.kt:145-146, 792, 940, 1095` y otros | Magic numbers y constantes `BAR_HEIGHT_*_DP` declaradas pero no usadas en UI |
+| `SIMP-05` | Baja | Baja | `MainActivity.kt:237, 251, 339, 1282, 1652-1654` | Nombres legacy (`showSearchSheet`), unidades mixtas, string mágico y params `Int` vs `Dp` |
+| `UI-01` | — *(nueva)* | Baja | `MainActivity.kt:1429-1438` (`maneuverIcon`) | Vuelta en U/rotonda mapeados a `Refresh` y curvas leves a `Navigation`; usar íconos específicos |
+| `LANG-01` | — *(nueva)* | Baja | `MainActivity.kt:1328` (`fetchRoute`) | Valhalla en `es-ES` genera `"Gire"` en vez de voseo (sin `es-AR` en Valhalla) *(backlog)* |
+| `ARQ-01` | Media | Media | `MainActivity.kt` (completo) | Propuesta de modularización en paquetes `model/`, `net/`, `nav/`, `ui/` sin cambio funcional |
+| `BUILD-01` | Alta | Baja | `app/build.gradle.kts:33-37, 58`, `keepRules/rules.keep` | Release sin R8/minify; hoy solo se usan builds debug (`Shift+F10`) *(postergado)* |
+| `BUILD-02` | Media | Media | `app/build.gradle.kts:6-16, 30`, `MainActivity.kt:1310` | `STADIA_MAPS_API_KEY` en `BuildConfig`/query string y parser manual frágil de `local.properties` |
+| `BUILD-03` | Media | Media | `app/build.gradle.kts:48-64`, `gradle/libs.versions.toml` | Deps sin uso (`appcompat`, `material`, `ui-tooling-preview`), catálogo parcial y versiones dispares |
+| `BUILD-04` | Baja | Baja | `app/build.gradle.kts:26-27`, `AndroidManifest.xml:10`, `ExampleUnitTest.kt` | `versionName = "1.0"` desalineado, `allowBackup = true` y sin tests unitarios reales |
+| `DOC-01` | Media | Media | `docs/PROJECT_CONTEXT.md:56, 61-86, 94` | Aún documenta `ColorCalibrationScreen`, `ModalBottomSheet`, `DashColors` parcial y `≈1500 líneas` |
+| `DOC-02` | Media | Media | `AGENTS.md`, `docs/PROJECT_CONTEXT.md`, `docs/MASTER_PLAN.md` | Contradicciones sobre `ACCESS_COARSE_LOCATION`, `DISPLAY_BG` en `KeyboardKey`, `Locale` y umbral split |
+| `DOC-03` | Baja | Baja | `README.md`, `docs/MASTER_PLAN.md` | No reflejan la estética BMW v0.2.1 ni el overlay full-width de búsqueda |
 
 ---
 
@@ -83,28 +87,28 @@ Los 5 hallazgos más importantes son:
 - **Propuesta de corrección:** Comprobar `if (index >= len) break` antes de leer `encoded[index++]` en ambos bucles `do/while` y descartar el punto parcial si el string terminó abruptamente.
 
 ### BUG-04 — Fallas lógicas y condiciones de carrera en TTS turn-by-turn y `fetchRoute`
-- **Severidad:** Alta
+- **Severidad:** Alta *(se mantiene Alta en 2ª revisión)*
 - **Ubicación:** `MainActivity.kt` líneas 405–447 (loop TTS) y 850–883 (handler de selección de destino)
 - **Descripción:**
-  1. **Colisión de claves en `spokenManeuvers`:** Las claves se construyen como `"${maneuver.instruction}_250"` y `"${maneuver.instruction}_50"` (líneas 421–422). Si una ruta tiene dos maniobras con texto idéntico (ej. dos `"Gire a la derecha"`), la segunda nunca se anuncia.
-  2. **Anuncio de maniobras pasadas o fuera de orden:** El loop recorre **todas** las `routeManeuvers` por distancia en línea recta (`haversineMeters`) sin excluir tipos `START_MANEUVER_TYPES` ni maniobras cuyo `beginShapeIndex <= lastClosestShapeIdx`. En calles paralelas o rutas con retorno puede anunciar una maniobra ya superada o muy posterior. Además usa `TextToSpeech.QUEUE_FLUSH`, cortando un anuncio si dos maniobras caen en rango simultáneamente.
+  1. **Dos loops paralelos para "próxima maniobra":** Hoy existen dos loops separados: el del panel (`450–533`, correcto, por índice de shape sobre la ruta) y el de voz (`405–447`, incorrecto, que calcula haversine en línea recta contra **todas** las `routeManeuvers` sin excluir `START_MANEUVER_TYPES` ni maniobras ya pasadas). En calles paralelas o rutas con retorno puede anunciar una maniobra ya superada o muy posterior. Además usa `TextToSpeech.QUEUE_FLUSH`.
+  2. **Colisión de claves en `spokenManeuvers`:** Las claves se construyen como `"${maneuver.instruction}_250"` y `"${maneuver.instruction}_50"` (líneas 421–422). Si una ruta tiene dos maniobras con texto idéntico (ej. dos `"Gire a la derecha"`), la segunda nunca se anuncia.
   3. **Race condition en `fetchRoute`:** Al tocar un resultado (línea 854) se lanza una corutina sin cancelar una búsqueda de ruta previa. Dos taps rápidos o una cancelación mientras `fetchRoute` está en vuelo pueden aplicar una ruta obsoleta al volver de red.
-- **Propuesta de corrección:** Usar el índice de maniobra (o `beginShapeIndex`) en la clave de `spokenManeuvers`, evaluar solo la maniobra activa (`nextManeuverIndex`) o maniobras con `beginShapeIndex > lastClosestShapeIdx` fuera de `START_MANEUVER_TYPES`, preferir `QUEUE_ADD` cuando corresponda y guardar el `Job` de `fetchRoute` para cancelarlo antes de lanzar uno nuevo o al cancelar la ruta.
+- **Propuesta de corrección *(corregida en 2ª revisión)*:** **Eliminar** el loop de voz independiente y disparar el TTS usando directamente `nextManeuverIndex` y `nextManeuverDistance` ya calculados por el loop del panel, con umbrales `200..300 m` y `< 50 m` y claves en `spokenManeuvers` basadas en el índice de maniobra (`"${nextManeuverIndex}_250"`, `"${nextManeuverIndex}_50"`). Menos código y resuelve la causa raíz. Separar la cancelación del `Job` de `fetchRoute` junto con `BUG-06`.
 
-### BUG-05 — Modo immersive fullscreen solo configurado en `onCreate` *(a verificar)*
-- **Severidad:** Media
+### BUG-05 — Modo immersive fullscreen solo configurado en `onCreate` *(a verificar en la tablet)*
+- **Severidad:** Media *(a verificar en la tablet)*
 - **Ubicación:** `MainActivity.kt` líneas 168–186 (`MainActivity.onCreate`)
 - **Descripción:** `WindowInsetsControllerCompat.hide(systemBars())` solo se llama una vez en `onCreate`. En Android 15 (Tab A11), al regresar de una Activity externa como `RecognizerIntent` (dictado por voz) o tras un swipe de bordes, el sistema suele restaurar la status bar o nav bar y no volver a ocultarlas automáticamente si no se reaplica en `onWindowFocusChanged(hasFocus = true)` *(a verificar comportamiento exacto en la Tab A11 con One UI / Android 15)*.
-- **Propuesta de corrección:** Extraer `private fun applyImmersiveMode()` y llamarlo tanto en `onCreate` como en `onWindowFocusChanged(hasFocus: Boolean)` cuando `hasFocus == true`.
+- **Propuesta de corrección:** Extraer `private fun applyImmersiveMode()` y llamarlo tanto en `onCreate` como en `onWindowFocusChanged(hasFocus: Boolean)` cuando `hasFocus == true` (solo implementar si se reproduce en la tablet).
 
-### BUG-06 — `fetchRoute` silencia todos los errores de red/HTTP y deja `destination` inconsistente
-- **Severidad:** Media
+### BUG-06 — Fallo silencioso al elegir destino (sin red, sin fix GPS o error HTTP) y `destination` inconsistente
+- **Severidad:** Media → **Alta** *(subida en 2ª revisión)*
 - **Ubicación:** `MainActivity.kt` líneas 851–882 y 1300–1389 (`fetchRoute`)
 - **Descripción:**
-  1. `fetchRoute` tiene `catch (e: Exception) { // Ignore }` (línea 1382) y descarta silenciosamente cualquier HTTP status != 200 (ej. 401 API key inválida/vacía, 429 rate limit, 400 sin ruta). Si falla, el overlay de búsqueda ya se cerró (línea 851) y el usuario no recibe ningún aviso.
+  1. `fetchRoute` tiene `catch (e: Exception) { // Ignore }` (línea 1382) y descarta silenciosamente cualquier HTTP status != 200 (ej. 401 API key inválida/vacía, 429 rate limit, 400 sin ruta) así como la falta de red o la ausencia de fix GPS (`lastKnownLocation == null`). Si falla, el overlay de búsqueda ya se cerró (línea 851) y el usuario no recibe ningún aviso: en el auto es el fallo más visible y frustrante.
   2. `connection.outputStream.write(...)` (línea 1332) no cierra el stream explícitamente con `.use { ... }`.
   3. `destination = LatLng(...)` (línea 853) se asigna antes de confirmar que `fetchRoute` devolvió una ruta válida.
-- **Propuesta de corrección:** Devolver un `sealed class RouteResponse` (`Success` / `Error`), cerrar `outputStream` con `.use`, validar `apiKey.isNotBlank()`, loguear fallos en `BuildConfig.DEBUG` y mostrar feedback breve en pantalla cuando el ruteo falle.
+- **Propuesta de corrección:** Devolver un resultado explícito de error/éxito en `fetchRoute`, cerrar `outputStream` con `.use`, validar `apiKey.isNotBlank()`, guardar un `Job` cancelable para `fetchRoute`, loguear fallos en `BuildConfig.DEBUG` y mostrar un aviso breve en pantalla si falla el ruteo o si todavía no hay fix GPS.
 
 ### BUG-07 — `isSearching` queda trabado en `true` si se borra el texto durante una búsqueda
 - **Severidad:** Media
@@ -128,13 +132,13 @@ Los 5 hallazgos más importantes son:
   2. En la línea 289 (`ttsInstance?.language = Locale.forLanguageTag("es-AR")`) no se valida el código de retorno (`LANG_MISSING_DATA` / `LANG_NOT_SUPPORTED`). En una tablet sin Google Services (como la Tab A11), si el motor TTS instalado no tiene voz `es-AR`, las indicaciones pueden silenciarse o leerse en inglés.
 - **Propuesta de corrección:** Agregar `tts.value = null` en `onDispose` y verificar el resultado de `setLanguage(Locale.forLanguageTag("es-AR"))` con fallback progresivo a `es-ES` y `es`.
 
-### BUG-10 — ETA se desplaza hacia adelante durante el viaje y ruta sin maniobras oculta botón de cancelar
-- **Severidad:** Media
-- **Ubicación:** `MainActivity.kt` líneas 931 y 1002–1006 (`MapScreen`, bottom bar con ruta)
+### BUG-10 — ETA se desplaza hacia adelante, minutos/km restantes nunca disminuyen y ruta sin maniobras oculta botón cancelar
+- **Severidad:** Media *(ampliado en 2ª revisión)*
+- **Ubicación:** `MainActivity.kt` líneas 931 y 1002–1012 (`MapScreen`, bottom bar con ruta)
 - **Descripción:**
-  1. **ETA incorrecto:** `arrivalTimeMillis = System.currentTimeMillis() + routeDuration * 60 * 1000L` suma siempre la duración **total inicial** de la ruta a la hora actual. Como `routeDuration` nunca se decrementa al avanzar, cada minuto que pasa el ETA se corre 1 minuto hacia el futuro en lugar de reflejar la hora estimada de llegada.
+  1. **ETA y contadores congelados:** `arrivalTimeMillis = System.currentTimeMillis() + routeDuration * 60 * 1000L` suma siempre la duración **total inicial** de la ruta a la hora actual, de modo que cada minuto el ETA se corre 1 minuto hacia el futuro. Además *(ampliación de 2ª revisión)*, `$routeDuration min` y `$routeDistance km` (línea 1011) muestran siempre los totales iniciales y **nunca disminuyen** a medida que el vehículo avanza por la ruta.
   2. **Ruta sin botón cancelar:** La condición de la línea 931 es `if (routeGeometry.isNotEmpty() && nextManeuverIndex < routeManeuvers.size)`. Si Valhalla devuelve una geometría dibujada pero `routeManeuvers` vacío, la ruta queda dibujada en el mapa mientras el bottom bar entra en la rama "sin ruta" (sin botón X para limpiarla).
-- **Propuesta de corrección:** Calcular `routeEtaMillis` (o guardar `routeStartTimeMillis` y/o sumar tiempos remanentes de las maniobras restantes si se parsea `time` de cada maniobra de Valhalla), y desacoplar la visibilidad del panel de ruta activa (`routeGeometry.isNotEmpty()`) de la disponibilidad puntual de una maniobra.
+- **Propuesta de corrección:** Calcular `routeEtaMillis` una vez al recibir la ruta y derivar minutos y km restantes sumando el tiempo y la longitud de las maniobras pendientes desde `nextManeuverIndex` (parseando `time` y `length` de cada maniobra de Valhalla), y desacoplar la visibilidad del panel de ruta activa (`routeGeometry.isNotEmpty()`) de la disponibilidad puntual de una maniobra.
 
 ### BUG-11 — `catch (e: Exception)` en corutinas captura `CancellationException`
 - **Severidad:** Baja
@@ -200,14 +204,11 @@ Los 5 hallazgos más importantes son:
 
 ## 3. Rendimiento en Samsung Galaxy Tab A11 (4 GB RAM)
 
-### PERF-01 — `MapScreen` monolítico recompone toda la jerarquía cada 500 ms (incluyendo por estado muerto)
-- **Severidad:** Alta
+### PERF-01 — `MapScreen` monolítico y polling muerto de `currentSpeedKmh` *(diagnóstico corregido en 2ª revisión)*
+- **Severidad:** Alta → **Baja** *(bajada en 2ª revisión)*
 - **Ubicación:** `MainActivity.kt` líneas 212–1172 (`MapScreen`)
-- **Descripción:** Todo el árbol de Compose (`AndroidView(MapView)`, overlay de búsqueda, teclado de 43 teclas y bottom bar) vive en una sola función `MapScreen` donde se leen estados que cambian cada 500 ms:
-  - `currentSpeedKmh` (líneas 228 y 393): se actualiza cada 500 ms con `location.speed`, **nunca se muestra en pantalla**, pero al escribirse en el estado de `MapScreen` fuerza recomposiciones innecesarias cuando la velocidad cambia.
-  - `nextManeuverDistance` (líneas 241 y 509–523): cambia cada 500 ms en navegación activa y fuerza la recomposición de todo `MapScreen` (agravado por `BUG-01` en `AndroidView.update`).
-  En la Tab A11 (SoC entry-level, 4 GB RAM, expuesta al calor del tablero), recomponer el árbol completo dos veces por segundo desperdicia CPU/GPU y empeora la fluidez del mapa.
-- **Propuesta de corrección:** Eliminar el polling de `currentSpeedKmh` (hasta que exista un velocímetro real) y dividir `MapScreen` en sub-composables aislados (`MapViewContainer`, `BottomDashboardBar`, `SearchOverlay`) pasando lambdas/estados mínimos para que el cambio de `nextManeuverDistance` solo recomponga el `DisplayBox` de distancia.
+- **Descripción:** En la primera revisión se asumió que escribir `currentSpeedKmh` (líneas 228 y 393) y actualizar `nextManeuverDistance` (líneas 241 y 509–523) forzaba recomposiciones de todo `MapScreen` cada 500 ms. **Diagnóstico corregido (2ª revisión):** `currentSpeedKmh` se escribe pero **nunca se lee en composición**, y Jetpack Compose solo invalida scopes que leen el `State`; por su parte, `nextManeuverDistance` se lee dentro del lambda de `DisplayBox`, que es un scope chico. Sigue habiendo un `LaunchedEffect` ocioso escribiendo `currentSpeedKmh` cada 500 ms que conviene eliminar como código muerto.
+- **Propuesta de corrección:** Eliminar el polling de `currentSpeedKmh` (junto con `SIMP-01` / `PERF-05`) y, durante el refactor de Fase 2, mantener acotados los scopes de lectura de estado.
 
 ### PERF-02 — Allocations repetidas durante recomposición y dentro de loops
 - **Severidad:** Media
@@ -220,13 +221,13 @@ Los 5 hallazgos más importantes son:
   5. En `fetchCurrentStreet` (línea 1468), `listOf("road", ...)` se re-crea en cada request.
 - **Propuesta de corrección:** Mover `rows`, `roadKeywords`, `labelKeywords` y `STREET_ADDRESS_FIELDS` a constantes `private val` top-level; cachear `SimpleDateFormat` con `remember` (o usar `java.time.LocalTime` / `DateTimeFormatter` dado `minSdk = 29`); cachear los `TextStyle` frecuentes en `DashTextStyles`.
 
-### PERF-03 — Frecuencia de requests a Nominatim en ruta, `User-Agent` incompleto y debounce agresivo de Photon
-- **Severidad:** Media
+### PERF-03 — `User-Agent` incompleto en Nominatim *(cambio de frecuencia rechazado en 2ª revisión)*
+- **Severidad:** Media *(solo se mantiene `User-Agent`)*
 - **Ubicación:** `MainActivity.kt` líneas 321 (`searchQuery` debounce), 554–598 (loop Nominatim) y 1459 (`User-Agent`)
 - **Descripción:**
-  1. **Nominatim en ruta:** Aunque ya existe el skip de `< 30 m` y el backoff exponencial en fallos, circulando en ruta o avenida (60–130 km/h = 17–36 m/s) el vehículo recorre >30 m en 1–2 s, por lo que el loop dispara un request cada 3 s de forma continua (~20 req/min, 1.200 req/h). La [política de uso de Nominatim](https://operations.osmfoundation.org/policies/nominatim/) desalienta el reverse geocoding continuo en apps móviles sobre el servidor público, exige **caching** y un **`User-Agent` con información de contacto o URL del proyecto** (hoy es `"RetroCarDash/1.0 (personal-use)"`, sin URL del repo ni email → riesgo de bloqueo HTTP 403/429).
-  2. **Photon debounce:** El debounce de `400 ms` desde `searchQuery.length >= 2` (líneas 319–321) es corto para un teclado custom usado con un dedo manejando: cada tecla tipeada despacio dispara una llamada HTTP por tethering (`"sa"`, `"san"`, `"sant"`...).
-- **Propuesta de corrección:** Actualizar `User-Agent` a `"RetroCarDash/0.2 (+https://github.com/juancruzobaid/retro-car-dash)"`, ampliar el intervalo/distancia de Nominatim (p. ej. intervalo base 6–10 s y/o distancia ≥ 80–100 m cuando la velocidad es alta, o cachear por celda ~50 m), y subir el debounce de Photon a `600–700 ms`.
+  1. **`User-Agent` de Nominatim:** La [política de uso de Nominatim](https://operations.osmfoundation.org/policies/nominatim/) exige un `User-Agent` identificable con URL o contacto (hoy es `"RetroCarDash/1.0 (personal-use)"` → riesgo de HTTP 403/429).
+  2. **Frecuencia de Nominatim *(propuesta rechazada en 2ª revisión)*:** Hoy la app hace ≤1 req cada 3 s (y solo si avanzó >30 m, con backoff exponencial), lo cual está dentro del límite de 1 req/s de Nominatim. Llevarlo a 6 s / 60 m atrasaría la actualización del nombre de calle al doblar en ciudad.
+- **Propuesta de corrección:** Actualizar únicamente el `User-Agent` a `"RetroCarDash/0.2 (+https://github.com/juancruzobaid/retro-car-dash)"` y mantener la frecuencia actual de Nominatim (`3 s` / `30 m`).
 
 ### PERF-04 — Cinco loops `LaunchedEffect` con polling continuo en `Dispatchers.Main`
 - **Severidad:** Baja
@@ -400,3 +401,55 @@ app/src/main/java/com/cpobaid/retrocardash/
   - `README.md` no refleja la estética BMW de v0.2.1 (displays `#4A0000`, botones blancos, street labels blancos, overlay full-width de búsqueda) y en línea 62 solo cita `Compile SDK 37` sin `Target SDK 37`.
   - `docs/MASTER_PLAN.md` mantiene `v0.2` como estado actual sin registrar las entregas de 2026-11-16 (estética BMW, teclado vector, search overlay), ni incluye en el backlog el edge case conocido del padding `48.dp` cuando se agregue edición de destino con ruta activa (`IMPLEMENTATION_LOG.md:20`).
 - **Propuesta de corrección:** Actualizar `README.md` y el estado/backlog de `MASTER_PLAN.md` al cerrar v0.2.1.
+
+---
+
+## Segunda revisión (Claude Opus 5.5)
+
+Revisión arquitectónica posterior sobre el informe original (36 hallazgos) para recalibrar severidades según impacto real manejando en la Tab A11, corregir diagnósticos y enfoques, y registrar 3 hallazgos nuevos.
+
+### Ajustes de severidad y criterio
+
+| ID | Cambio | Motivo |
+|----|--------|--------|
+| `BUG-06` | Media → **Alta** | Fallo silencioso al elegir destino (sin red o sin fix GPS) es el problema más visible en el auto. |
+| `BUG-01` | Alta → **Media** | Patrón frágil pero latente: si `update` se re-ejecutara cada 500 ms el mapa saltaría a Santa Fe zoom 13 constantemente, y no ocurre (probable memoización del lambda). Igual se corrige. |
+| `BUG-02` | Alta → **Media** | Solo ocurre al cerrar la app. |
+| `PERF-01` | Alta → **Baja** | Diagnóstico corregido: `currentSpeedKmh` se escribe pero nunca se lee en composición, y Compose no recompone por estados no leídos; `nextManeuverDistance` se lee dentro del lambda de `DisplayBox` (scope chico). Se mantiene la eliminación de código muerto. |
+| `BUG-03` | Alta → **Baja** | Valhalla no devuelve polylines truncadas y la excepción ya se atrapa. |
+| `BUILD-01` | Alta → **Baja** | Solo se usan builds debug (`Shift+F10`); el tamaño del APK no importa en la tablet. |
+| `INV-01` | Alta → **Baja** | Formalismo, sin impacto visual. |
+| `BUG-04` | Se mantiene **Alta** | Con corrección de enfoque (ver abajo): eliminar el loop de voz independiente en vez de parcharlo. |
+| `BUG-10` | Se mantiene **Media** | Ampliado: además del ETA que se corre hacia adelante, los minutos y km restantes nunca disminuyen durante el viaje. |
+| `BUG-05` | Se mantiene **Media** | Queda *"a verificar en la tablet"* (no tocar hasta reproducir pérdida de immersive en One UI / Android 15). |
+| `PERF-03` | Se mantiene **Media** *(acotado)* | **Se rechaza** la propuesta de llevar Nominatim a `6 s / 60 m`: hoy hace ≤1 req cada 3 s, dentro de la política de 1 req/s; hacerlo más lento atrasa el nombre de calle al doblar. Solo se mantiene mejorar el `User-Agent`. |
+| Resto | Sin cambios | Conservan su severidad original. |
+
+### Corrección de enfoque — `BUG-04` (TTS turn-by-turn)
+
+En `MainActivity.kt` existen **dos loops** que calculan "la próxima maniobra":
+1. El **loop del panel** (`450–533`): correcto, rastrea `closestShapeIdx` sobre la geometría de la ruta con sliding window y selecciona la maniobra siguiente con `beginShapeIndex > closestShapeIdx` excluyendo `START_MANEUVER_TYPES`.
+2. El **loop de voz** (`405–447`): incorrecto, recorre todas las maniobras con haversine en línea recta y usa claves por texto de instrucción.
+
+La solución correcta es **eliminar el loop de voz independiente** y que el TTS consuma directamente `nextManeuverIndex` y `nextManeuverDistance` ya calculados por el loop del panel (manteniendo umbrales `200–300 m` y `< 50 m`, con claves en `spokenManeuvers` por índice de maniobra). Resulta en menos código y ataca la causa raíz.
+
+### Hallazgos nuevos
+
+#### NAV-01 — Sin recálculo de ruta al desviarse
+- **Severidad:** Media *(funcionalidad faltante → backlog, no Fase 0)*
+- **Ubicación:** `MainActivity.kt` líneas 450–533 (`LaunchedEffect` de próxima maniobra)
+- **Descripción:** Si el conductor se desvía del recorrido trazado (por ejemplo toma otra calle), el fallback de escaneo completo simplemente busca el punto más cercano de la geometría vieja: no existe detección de desvío ni recálculo automático contra Valhalla. La ruta vieja queda dibujada y guiando.
+- **Propuesta de corrección:** Diseñar e implementar detección de off-route (distancia mínima sostenida a la polilínea) + recálculo automático con cooldown/límite de reintentos como feature de backlog.
+
+#### UI-01 — Íconos genéricos en `maneuverIcon` para vuelta en U, rotondas y curvas leves
+- **Severidad:** Baja
+- **Ubicación:** `MainActivity.kt` líneas 1429–1438 (`maneuverIcon`)
+- **Descripción:** `maneuverIcon` mapea vuelta en U y entrada/salida de rotonda (`12, 13, 26, 27`) a `Icons.Filled.Refresh` y curvas leves (`9, 16`) a `Icons.Filled.Navigation`, lo cual es impreciso y no coincide con lo documentado.
+- **Propuesta de corrección:** Usar íconos específicos ya disponibles en `material-icons-extended`: `UTurnLeft` / `UTurnRight`, `RoundaboutLeft` / `RoundaboutRight`, `TurnSlightLeft` / `TurnSlightRight` *(nombres exactos a verificar en el build)*.
+
+#### LANG-01 — Valhalla en `es-ES` genera `"Gire"` en lugar de voseo argentino
+- **Severidad:** Baja *(backlog, no prioritario)*
+- **Ubicación:** `MainActivity.kt` línea 1328 (`fetchRoute`, `"language": "es-ES"`)
+- **Descripción:** Valhalla no soporta `es-AR`, por lo que al pedir `es-ES` las instrucciones mostradas y leídas usan formas como `"Gire"` en lugar de voseo (`"Girá"` / `"Doblá"`).
+- **Propuesta de corrección:** Mantener `es-ES` por ahora; evaluar a futuro si conviene normalizar textos frecuentes o esperar soporte/servidor propio. No es prioritario.
+

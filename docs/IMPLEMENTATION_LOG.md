@@ -2,6 +2,22 @@
 
 > Entradas más recientes al principio. Cada entrega real suma una entrada con `Qué / Hecho / Pendiente / Refs`.
 
+## 2026-12-03 — Segunda revisión del code review (Claude Opus 5.5) y plan de mejoras reordenado (solo documentación)
+
+**Qué:** Incorporación de la segunda revisión arquitectónica (Claude Opus 5.5) en el code review y reescritura del plan de mejoras en tareas más chicas, priorizadas por impacto real manejando en la Tab A11, sin tocar código ni compilar.
+
+**Hecho:**
+- Actualizado `docs/CODE_REVIEW_2026-12-03.md`: agregada columna `Sev. ajustada` en la tabla, nueva sección final `Segunda revisión (Claude Opus 5.5)` con motivos de cada ajuste (`BUG-06` Media→Alta; `BUG-01`/`BUG-02` Alta→Media; `PERF-01`/`BUG-03`/`BUILD-01`/`INV-01` Alta→Baja; corrección de enfoque en `BUG-04` eliminando el loop de voz paralelo; ampliación de `BUG-10`; rechazo del cambio de frecuencia de Nominatim en `PERF-03`), 3 hallazgos nuevos (`NAV-01` Media, `UI-01` Baja, `LANG-01` Baja) y resumen ejecutivo actualizado (**39 hallazgos**: **2 Alta**, **21 Media**, **16 Baja**; nuevo top 5: `BUG-04`, `BUG-06`, `BUG-10`, `BUG-07`, `BUG-01`).
+- Reescrito `docs/IMPROVEMENT_PLAN.md` en commits más chicos (`1 tarea = 1 hallazgo o grupo mínimo = 1 Shift+F10`): **Fase 0** (`F0-1` a `F0-5`: bugs que se sienten manejando), **Fase 1** (`F1-1` a `F1-9`: invariantes, fixes chicos, `UI-01`, `User-Agent` y limpieza), **Fase 2** (`F2-1` a `F2-5`: refactor de `MainActivity.kt` con tests marcados como opcionales), **Fase 3** (`F3-1`, `F3-2`: rendimiento), **Opcional** (`OPT-1`: parser `local.properties` y `versionName`), **Postergado** (`IMP-15`/R8, quitar `appcompat`/`material`, frecuencia Nominatim) y **Backlog funcional** (`NAV-01`, `LANG-01`, `BUG-05` si se confirma), más tabla de trazabilidad actualizada.
+- Actualizada la sección `Plan de mejoras de código` en `docs/MASTER_PLAN.md`.
+
+**Pendiente:**
+- Comenzar la ejecución del plan por **Fase 0** (`F0-1` `BUG-04`, luego `F0-2` `BUG-06`, `F0-3` `BUG-07`, `F0-4` `BUG-10`, `F0-5` `BUG-01`+`BUG-02`), validando cada commit en la Tab A11 con `Shift+F10`.
+
+**Refs:** `docs/CODE_REVIEW_2026-12-03.md`, `docs/IMPROVEMENT_PLAN.md`, `docs/MASTER_PLAN.md`, commit `docs: segunda revisión del code review y plan de mejoras reordenado`.
+
+---
+
 ## 2026-12-03 — Code review completo y plan de mejoras (solo documentación)
 
 **Qué:** Auditoría integral de `MainActivity.kt` (1.665 líneas), configuración de Gradle/manifest/recursos y documentación (`AGENTS.md`, `README.md`, `PROJECT_CONTEXT.md`, `MASTER_PLAN.md`, `IMPLEMENTATION_LOG.md`) realizada por Gemini 4 Neon (Antigravity) vía T3, sin modificar código ni compilar.
