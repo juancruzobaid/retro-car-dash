@@ -80,6 +80,7 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
@@ -232,6 +233,9 @@ fun MapScreen(modifier: Modifier = Modifier) {
 
     // Routing & Search state
     var destination by remember { mutableStateOf<LatLng?>(null) }
+    // Long-press-to-navigate state
+    var longPressPoint by remember { mutableStateOf<LatLng?>(null) }
+    var longPressAddress by remember { mutableStateOf<String?>(null) }
     var routeGeometry by remember { mutableStateOf<List<LatLng>>(emptyList()) }
     var routeDistance by remember { mutableStateOf(0.0) } // km
     var routeDuration by remember { mutableStateOf(0) } // minutes
@@ -346,6 +350,54 @@ fun MapScreen(modifier: Modifier = Modifier) {
         } else {
             searchResults = emptyList()
             searchStatus = "Esperando entrada..."
+        }
+    }
+
+    // Reverse geocode the long-press point (one-shot, no polling)
+    LaunchedEffect(longPressPoint) {
+        val point = longPressPoint
+        if (point != null) {
+            longPressAddress = null
+            longPressAddress = fetchCurrentStreet(point.latitude, point.longitude)
+        } else {
+            longPressAddress = null
+        }
+    }
+
+    // Draw a radar-style marker on the map when a long-press point is set
+    LaunchedEffect(longPressPoint) {
+        val map = mapLibreMapInstance
+        map?.style?.let { style ->
+            val sourceId = "longpress-source"
+            val haloLayerId = "longpress-halo-layer"
+            val centerLayerId = "longpress-center-layer"
+            try {
+                if (style.getLayer(centerLayerId) != null) style.removeLayer(centerLayerId)
+                if (style.getLayer(haloLayerId) != null) style.removeLayer(haloLayerId)
+                if (style.getSource(sourceId) != null) style.removeSource(sourceId)
+            } catch (e: Exception) {
+                // ignore cleanup errors
+            }
+            val point = longPressPoint
+            if (point != null) {
+                val geojsonPoint = Point.fromLngLat(point.longitude, point.latitude)
+                val feature = Feature.fromGeometry(geojsonPoint)
+                val source = GeoJsonSource(sourceId, feature)
+                style.addSource(source)
+                // Outer halo
+                val halo = CircleLayer(haloLayerId, sourceId).withProperties(
+                    PropertyFactory.circleRadius(22f),
+                    PropertyFactory.circleColor(Color.parseColor(DashColors.ACCENT_HEX)),
+                    PropertyFactory.circleOpacity(0.3f)
+                )
+                style.addLayer(halo)
+                // Inner dot
+                val center = CircleLayer(centerLayerId, sourceId).withProperties(
+                    PropertyFactory.circleRadius(10f),
+                    PropertyFactory.circleColor(Color.parseColor(DashColors.ACCENT_HEX))
+                )
+                style.addLayer(center)
+            }
         }
     }
 
@@ -771,6 +823,12 @@ fun MapScreen(modifier: Modifier = Modifier) {
                             true
                         }
 
+                        // Long-press listener to pick an arbitrary destination on the map
+                        mapLibreMap.addOnMapLongClickListener { latLng ->
+                            longPressPoint = latLng
+                            true
+                        }
+
                         if (hasLocationPermission) {
                             enableLocation(context, mapLibreMap, style, isChaseView)
                         }
@@ -924,6 +982,110 @@ fun MapScreen(modifier: Modifier = Modifier) {
                         }
                     }
                 )
+            }
+        }
+
+        // Long-press confirmation overlay
+        if (longPressPoint != null) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                DisplayBox(
+                    horizontalPadding = 16,
+                    verticalPadding = 10
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = if (!longPressAddress.isNullOrBlank())
+                                "IR A: ${longPressAddress!!.uppercase(Locale.getDefault())}"
+                            else "IR A ESTE PUNTO",
+                            style = DashTextStyles.accent(16),
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (routeGeometry.isNotEmpty()) {
+                            Text(
+                                text = "(reemplazará ruta actual)",
+                                style = DashTextStyles.accent(12),
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    // IR button — DisplayBox styled clickable
+                    Box(
+                        modifier = Modifier
+                            .background(DashColors.DISPLAY_BG, RoundedCornerShape(6.dp))
+                            .clickable {
+                                val point = longPressPoint
+                                if (point != null) {
+                                    coroutineScope.launch {
+                                        val map = mapLibreMapInstance
+                                        if (map != null && map.locationComponent.isLocationComponentActivated) {
+                                            val loc = map.locationComponent.lastKnownLocation
+                                            if (loc != null) {
+                                                val route = fetchRoute(
+                                                    loc.latitude, loc.longitude,
+                                                    point.latitude, point.longitude,
+                                                    BuildConfig.STADIA_MAPS_API_KEY
+                                                )
+                                                if (route != null) {
+                                                    routeGeometry = route.geometry
+                                                    routeDistance = route.distanceKm
+                                                    routeDuration = route.durationSeconds / 60
+                                                    routeInstructions = route.instructions
+                                                    routeManeuvers = route.maneuvers
+                                                    nextManeuverIndex = 0
+                                                    nextManeuverDistance = 0
+                                                    spokenManeuvers.clear()
+                                                    lastClosestShapeIdx = 0
+                                                    destination = point
+                                                    isChaseView = true
+                                                    applyChaseView(map, context, hasRoute = true)
+                                                    // Clear long-press state last (also removes the marker via its LaunchedEffect)
+                                                    longPressPoint = null
+                                                    longPressAddress = null
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(horizontal = 28.dp, vertical = 12.dp)
+                    ) {
+                        Text(
+                            text = "IR",
+                            style = DashTextStyles.accent(20)
+                        )
+                    }
+
+                    // X button — white icon on black circle
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(androidx.compose.ui.graphics.Color.Black, CircleShape)
+                            .clickable {
+                                longPressPoint = null
+                                longPressAddress = null
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = "Cancel",
+                            tint = DashColors.BUTTON_ICON,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
             }
         }
 

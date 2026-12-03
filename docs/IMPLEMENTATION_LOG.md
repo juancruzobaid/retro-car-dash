@@ -2,6 +2,23 @@
 
 > Entradas más recientes al principio. Cada entrega real suma una entrada con `Qué / Hecho / Pendiente / Refs`.
 
+## 2026-12-03 — Long press en el mapa para navegar a un punto arbitrario
+
+**Qué:** permitir al usuario mantener presionado un punto en el mapa y marcarlo como destino sin pasar por el buscador por texto.
+
+**Hecho:**
+- Nuevos states `longPressPoint: LatLng?` y `longPressAddress: String?`.
+- Nuevo `LaunchedEffect(longPressPoint)` dispara reverse geocode con `fetchCurrentStreet()` y setea `longPressAddress`.
+- Segundo `LaunchedEffect(longPressPoint)` dibuja/limpia un marker en el mapa: dos `CircleLayer` sobre la misma `GeoJsonSource`, uno de halo (radius 22, alpha 0.3) y uno central (radius 10, opaco), ambos con color ACCENT.
+- Listener `addOnMapLongClickListener` en el `setStyle` callback, setea `longPressPoint`.
+- Overlay nuevo en `Alignment.TopCenter` cuando `longPressPoint != null`: DisplayBox con "IR A: {calle}" (o "IR A ESTE PUNTO" si el reverse falla), más una segunda línea chica "(reemplazará ruta actual)" cuando ya hay una ruta activa. Debajo dos botones: "IR" (DisplayBox clickeable) y "X" (icono blanco sobre fondo circular negro).
+- "IR" dispara `fetchRoute` y arma la ruta como el click en un search result (incluye `applyChaseView`, limpia `spokenManeuvers` y `lastClosestShapeIdx`).
+- "X" limpia el estado y oculta el marker.
+
+**Refs:** commit nuevo.
+
+---
+
 ## 2026-12-03 — Segunda revisión del code review (Claude Opus 5.5) y plan de mejoras reordenado (solo documentación)
 
 **Qué:** Incorporación de la segunda revisión arquitectónica (Claude Opus 5.5) en el code review y reescritura del plan de mejoras en tareas más chicas, priorizadas por impacto real manejando en la Tab A11, sin tocar código ni compilar.
