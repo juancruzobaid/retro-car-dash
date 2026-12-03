@@ -70,3 +70,7 @@ Fase 1 **completa en escritorio/emulador**. Pendiente de validar en calle.
 | OpenFreeMap | Map tiles | Público, sin key |
 
 **Migración futura:** servidor casa propio corriendo Photon + Valhalla + tiles, consumido via WiFi cuando la tablet esté en casa.
+
+## Plan de mejoras de código
+
+El code review completo del repo ([CODE_REVIEW_2026-12-03.md](CODE_REVIEW_2026-12-03.md), 36 hallazgos) y el plan por fases de implementación (Fase 0: bugs Alta, Fase 1: invariantes y limpieza, Fase 2: modularización incremental de `MainActivity.kt`, Fase 3: rendimiento en Tab A11 y build release) están detallados en **[docs/IMPROVEMENT_PLAN.md](IMPROVEMENT_PLAN.md)**. Cada tarea está diseñada como un commit atómico verificable con `Shift+F10` en la tablet, respetando las decisiones de arquitectura de este documento.

@@ -2,6 +2,23 @@
 
 > Entradas más recientes al principio. Cada entrega real suma una entrada con `Qué / Hecho / Pendiente / Refs`.
 
+## 2026-12-03 — Code review completo y plan de mejoras (solo documentación)
+
+**Qué:** Auditoría integral de `MainActivity.kt` (1.665 líneas), configuración de Gradle/manifest/recursos y documentación (`AGENTS.md`, `README.md`, `PROJECT_CONTEXT.md`, `MASTER_PLAN.md`, `IMPLEMENTATION_LOG.md`) realizada por Gemini 4 Neon (Antigravity) vía T3, sin modificar código ni compilar.
+
+**Hecho:**
+- Creado `docs/CODE_REVIEW_2026-12-03.md` con resumen ejecutivo, tabla y detalle de **36 hallazgos** (**7 Alta**, **19 Media**, **10 Baja**) en 7 categorías: bugs, invariantes/seguridad, rendimiento en Tab A11, simplificación, estructura, build/dependencias y documentación.
+- Principales riesgos detectados: `BUG-01` (`AndroidView.update` reinicializa mapa y acumula listeners en cada recomposición), `PERF-01` (`MapScreen` recompone cada 500 ms incluso por `currentSpeedKmh` muerto), `BUG-02` (doble `mapView.onDestroy()`), `BUG-04` (colisión de claves TTS / maniobras pasadas / race en `fetchRoute`), `INV-01` (`KeyboardKey` usa `DISPLAY_BG` fuera de `DisplayBox`) y `BUILD-01` (`release` sin R8 con `material-icons-extended` completo).
+- Creado `docs/IMPROVEMENT_PLAN.md` con 15 tareas atómicas (`IMP-01` a `IMP-15`) organizadas en 4 fases (Fase 0: bugs Alta, Fase 1: invariantes y limpieza, Fase 2: modularización paso a paso de `MainActivity.kt`, Fase 3: rendimiento y build release), respetando todas las decisiones bloqueadas del proyecto.
+- Agregada la sección "Plan de mejoras de código" en `docs/MASTER_PLAN.md` apuntando a `docs/IMPROVEMENT_PLAN.md`.
+
+**Pendiente:**
+- Ejecutar `docs/IMPROVEMENT_PLAN.md` tarea por tarea (comenzando por Fase 0: `IMP-01`, `IMP-02`, `IMP-03`), validando cada commit en la Tab A11 con `Shift+F10`.
+
+**Refs:** `docs/CODE_REVIEW_2026-12-03.md`, `docs/IMPROVEMENT_PLAN.md`, commit `docs: code review completo y plan de mejoras (Gemini 4 Neon)`.
+
+---
+
 ## 2026-11-16 — Búsqueda de destino: overlay full-width del mapa, bottom bar visible, toggle con DESTINO
 
 **Qué:** Eliminar el `ModalBottomSheet` (traía el drag-handle blanco arriba y el padding de la gesture bar abajo, no coherente con la estética de la app) y reemplazar por un overlay negro sólido que ocupa todo el ancho y toda la altura del mapa (sin tapar el bottom bar inferior de 48dp). La metáfora es "el botón DESTINO se expande en teclado".
