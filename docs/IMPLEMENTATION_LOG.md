@@ -2,6 +2,19 @@
 
 > Entradas más recientes al principio. Cada entrega real suma una entrada con `Qué / Hecho / Pendiente / Refs`.
 
+## 2026-12-04 — Cleanup v0.2.1 cerrado + GPS indicator + búsqueda en favoritos
+
+**Qué:** paquete de cleanup pendiente de v0.2.1 más dos features chicos del backlog.
+
+**Hecho:**
+- Cleanup: eliminado `ColorCalibrationScreen` (código muerto; el acento final #E60000 está decidido hace meses; ya borrado de `MainActivity.kt` y ahora removida la referencia pendiente en docs). Verificado que no queden imports huérfanos.
+- Indicador GPS: dot chico color-coded al lado del botón de volumen en el bottom bar. ACCENT = fix fresco, ámbar = usando cache del SharedPreferences, gris = sin posición. Da feedback inmediato del estado del GPS sin agregar texto.
+- Búsqueda en lista de favoritos: input de filtro en el header del FavoritesScreen que reutiliza el CustomKeyboard. Filtra case-insensitive sobre nombre y dirección. El filtro se limpia al cerrar la pantalla.
+
+**Refs:** commit nuevo.
+
+---
+
 ## 2026-12-04 — v0.5: Lane guidance visual
 
 **Qué:** mostrar los carriles de la próxima maniobra como una fila de iconos de flechas arriba del maneuver box del bottom bar, con los carriles recomendados en rojo ACCENT y los válidos pero no recomendados en gris.

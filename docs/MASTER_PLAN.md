@@ -26,6 +26,8 @@ Fase 1 **completa en escritorio/emulador**. Pendiente de validar en calle.
 - ✅ Chase View forzada al arrancar y al setear ruta nueva
 - ✅ Favoritos persistentes con Room (acceso desde buscador, agregar desde long-press y search)
 - ✅ Cache de última posición GPS en SharedPreferences (v0.3.1 completa) para distancias de favoritos sin fix fresco
+- ✅ Indicador de estado GPS color-coded en el bottom bar (fix fresco / cache / sin posición)
+- ✅ Búsqueda dentro de la lista de favoritos (filtro case-insensitive por nombre o dirección con `CustomKeyboard`)
 
 ## Roadmap
 
@@ -33,7 +35,7 @@ Fase 1 **completa en escritorio/emulador**. Pendiente de validar en calle.
 |-------|---------|--------|
 | **v0.1** | Prototipo: mapa + GPS + reverse geocode + Chase/God toggle | ✅ hecha (commit 11-10) |
 | **v0.2 UX pulida** | Teclado custom, voz TTS, voice input, layout unificado, color final E60000 | ✅ hecha (commit 11-11) |
-| **v0.2.1 Docs + cleanup** | Documentación (AGENTS/docs), refactor de eficiencia, cleanup código muerto | 🚧 en curso |
+| **v0.2.1 Docs + cleanup** | Documentación (AGENTS/docs), refactor de eficiencia, cleanup código muerto | ✅ cerrada (2026-12-04) |
 | **v0.3 Favoritos** | Destinos guardados (casa, trabajo, abuela) con nombre custom | ✅ hecha (2026-12-03) |
 | **v0.3.1 Last-known-location** | Cache de última posición GPS en SharedPreferences para distancias de favoritos sin fix fresco | ✅ hecha |
 | **v0.4 Mapas offline** | Toggle online/offline + PMTiles Argentina generado y copiado a tablet | pendiente |

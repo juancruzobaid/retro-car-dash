@@ -254,9 +254,12 @@ fun MapScreen(modifier: Modifier = Modifier) {
     val favoriteDao = remember { db.favoriteDao() }
     val favoritesList by favoriteDao.getAllFlow().collectAsState(initial = emptyList())
     var showFavorites by remember { mutableStateOf(false) }
+    var favoriteFilterInput by remember { mutableStateOf("") }
+    var showFavoritesSearchKeyboard by remember { mutableStateOf(false) }
     var saveFavoriteFrom by remember { mutableStateOf<SaveFavoriteContext?>(null) }
     var favoriteNameInput by remember { mutableStateOf("") }
     var favoriteToDelete by remember { mutableStateOf<Favorite?>(null) }
+    var hasFreshGpsFix by remember { mutableStateOf(false) }
 
     // Cache de última posición GPS conocida (fallback para distancias de favoritos sin fix fresco)
     val locPrefs = remember { context.getSharedPreferences("retrocardash_loc_cache", Context.MODE_PRIVATE) }
@@ -322,7 +325,11 @@ fun MapScreen(modifier: Modifier = Modifier) {
                 RecognizerIntent.EXTRA_RESULTS
             )
             results?.firstOrNull()?.let { text ->
-                searchQuery = text
+                if (showFavorites && saveFavoriteFrom == null) {
+                    favoriteFilterInput = text.uppercase(Locale.getDefault())
+                } else {
+                    searchQuery = text
+                }
             }
         }
     }
@@ -383,6 +390,22 @@ fun MapScreen(modifier: Modifier = Modifier) {
                     putLong("last_ts", System.currentTimeMillis())
                 }
             }
+        }
+    }
+
+    // Actualiza el estado de fix GPS fresco cada 2s para el indicador del bottom bar
+    LaunchedEffect(mapLibreMapInstance) {
+        while (isActive) {
+            val loc = try {
+                mapLibreMapInstance
+                    ?.locationComponent
+                    ?.takeIf { it.isLocationComponentActivated }
+                    ?.lastKnownLocation
+            } catch (e: Exception) {
+                null
+            }
+            hasFreshGpsFix = loc != null
+            delay(2000L)
         }
     }
 
@@ -1233,6 +1256,18 @@ fun MapScreen(modifier: Modifier = Modifier) {
             }
         }
 
+        // GPS status indicator color: ACCENT = fresh fix, amber = cached SharedPreferences, gray = none
+        val freshFix = mapLibreMapInstance
+            ?.locationComponent
+            ?.takeIf { it.isLocationComponentActivated }
+            ?.lastKnownLocation
+        val gpsIndicatorColor = when {
+            hasFreshGpsFix && freshFix != null -> DashColors.ACCENT
+            freshFix != null -> DashColors.ACCENT
+            cachedLocation != null -> androidx.compose.ui.graphics.Color(0xFFCCAA00)
+            else -> androidx.compose.ui.graphics.Color(0xFF666666)
+        }
+
         // Unified Bottom Panel (conditional structure based on active route)
         if (routeGeometry.isNotEmpty() && nextManeuverIndex < routeManeuvers.size) {
             // ====================================================
@@ -1293,7 +1328,7 @@ fun MapScreen(modifier: Modifier = Modifier) {
                 }
 
                 // RIGHT 50%: top line (route info display + cancel button),
-                //           bottom line (street display + volume button)
+                //           bottom line (street display + GPS dot + volume button)
                 Column(
                     modifier = Modifier.weight(0.5f).fillMaxHeight()
                 ) {
@@ -1367,25 +1402,38 @@ fun MapScreen(modifier: Modifier = Modifier) {
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Box(
+                        Row(
                             modifier = Modifier
                                 .fillMaxHeight()
-                                .width(64.dp)
-                                .clickable {
-                                    ttsEnabled = !ttsEnabled
-                                    // Stop any speech in progress when muting
-                                    if (!ttsEnabled) tts.value?.stop()
-                                },
-                            contentAlignment = Alignment.Center
+                                .padding(start = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = if (ttsEnabled) Icons.AutoMirrored.Filled.VolumeUp
-                                             else Icons.AutoMirrored.Filled.VolumeOff,
-                                contentDescription = if (ttsEnabled) "Silenciar"
-                                                    else "Activar voz",
-                                tint = DashColors.BUTTON_ICON,
-                                modifier = Modifier.size(32.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .background(gpsIndicatorColor, CircleShape)
                             )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .width(64.dp)
+                                    .clickable {
+                                        ttsEnabled = !ttsEnabled
+                                        // Stop any speech in progress when muting
+                                        if (!ttsEnabled) tts.value?.stop()
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (ttsEnabled) Icons.AutoMirrored.Filled.VolumeUp
+                                                 else Icons.AutoMirrored.Filled.VolumeOff,
+                                    contentDescription = if (ttsEnabled) "Silenciar"
+                                                        else "Activar voz",
+                                    tint = DashColors.BUTTON_ICON,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -1432,7 +1480,7 @@ fun MapScreen(modifier: Modifier = Modifier) {
                         }
                     }
                 }
-                // RIGHT 50%: street display (or FAVORITOS button when search sheet is open) + volume button (white icon)
+                // RIGHT 50%: street display (or FAVORITOS button when search sheet is open) + GPS dot + volume button (white icon)
                 Row(
                     modifier = Modifier
                         .weight(0.5f)
@@ -1478,25 +1526,38 @@ fun MapScreen(modifier: Modifier = Modifier) {
                             )
                         }
                     }
-                    Box(
+                    Row(
                         modifier = Modifier
                             .fillMaxHeight()
-                            .width(64.dp)
-                            .clickable {
-                                ttsEnabled = !ttsEnabled
-                                // Stop any speech in progress when muting
-                                if (!ttsEnabled) tts.value?.stop()
-                            },
-                        contentAlignment = Alignment.Center
+                            .padding(start = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = if (ttsEnabled) Icons.AutoMirrored.Filled.VolumeUp
-                                         else Icons.AutoMirrored.Filled.VolumeOff,
-                            contentDescription = if (ttsEnabled) "Silenciar"
-                                                else "Activar voz",
-                            tint = DashColors.BUTTON_ICON,
-                            modifier = Modifier.size(32.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .background(gpsIndicatorColor, CircleShape)
                         )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .width(64.dp)
+                                .clickable {
+                                    ttsEnabled = !ttsEnabled
+                                    // Stop any speech in progress when muting
+                                    if (!ttsEnabled) tts.value?.stop()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (ttsEnabled) Icons.AutoMirrored.Filled.VolumeUp
+                                             else Icons.AutoMirrored.Filled.VolumeOff,
+                                contentDescription = if (ttsEnabled) "Silenciar"
+                                                    else "Activar voz",
+                                tint = DashColors.BUTTON_ICON,
+                                modifier = Modifier.size(32.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1513,6 +1574,32 @@ fun MapScreen(modifier: Modifier = Modifier) {
                 currentLat = freshLoc?.latitude,
                 currentLon = freshLoc?.longitude,
                 cachedLocation = cachedLocation,
+                favoriteFilterInput = favoriteFilterInput,
+                onFilterInputChange = { favoriteFilterInput = it },
+                showSearchKeyboard = showFavoritesSearchKeyboard,
+                onToggleSearchKeyboard = { showFavoritesSearchKeyboard = !showFavoritesSearchKeyboard },
+                onClearFilter = {
+                    favoriteFilterInput = ""
+                    showFavoritesSearchKeyboard = false
+                },
+                onMic = {
+                    try {
+                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            putExtra(
+                                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                            )
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-AR")
+                            putExtra(
+                                RecognizerIntent.EXTRA_PROMPT,
+                                "Decí el nombre del favorito"
+                            )
+                        }
+                        speechLauncher.launch(intent)
+                    } catch (e: Exception) {
+                        Log.e("RetroCarDash", "Speech recognition not available", e)
+                    }
+                },
                 onSelect = { fav ->
                     coroutineScope.launch {
                         val map = mapLibreMapInstance ?: return@launch
@@ -1538,6 +1625,8 @@ fun MapScreen(modifier: Modifier = Modifier) {
                             isChaseView = true
                             applyChaseView(map, context, hasRoute = true)
                             showFavorites = false
+                            favoriteFilterInput = ""
+                            showFavoritesSearchKeyboard = false
                             showSearchSheet = false
                             searchQuery = ""
                             searchResults = emptyList()
@@ -1545,7 +1634,11 @@ fun MapScreen(modifier: Modifier = Modifier) {
                     }
                 },
                 onLongClick = { fav -> favoriteToDelete = fav },
-                onClose = { showFavorites = false }
+                onClose = {
+                    showFavorites = false
+                    favoriteFilterInput = ""
+                    showFavoritesSearchKeyboard = false
+                }
             )
         }
 
@@ -2217,6 +2310,12 @@ fun FavoritesScreen(
     currentLat: Double?,
     currentLon: Double?,
     cachedLocation: Pair<Double, Double>?,
+    favoriteFilterInput: String,
+    onFilterInputChange: (String) -> Unit,
+    showSearchKeyboard: Boolean,
+    onToggleSearchKeyboard: () -> Unit,
+    onClearFilter: () -> Unit,
+    onMic: () -> Unit,
     onSelect: (Favorite) -> Unit,
     onLongClick: (Favorite) -> Unit,
     onClose: () -> Unit
@@ -2228,13 +2327,25 @@ fun FavoritesScreen(
         else -> null
     }
 
-    val sortedFavorites = remember(favorites, referenceLatLon) {
+    val filteredFavorites = remember(favorites, favoriteFilterInput) {
+        if (favoriteFilterInput.isBlank()) {
+            favorites
+        } else {
+            val q = favoriteFilterInput.trim().lowercase(Locale.getDefault())
+            favorites.filter {
+                it.name.lowercase(Locale.getDefault()).contains(q) ||
+                    it.address.lowercase(Locale.getDefault()).contains(q)
+            }
+        }
+    }
+
+    val sortedFavorites = remember(filteredFavorites, referenceLatLon) {
         if (referenceLatLon != null) {
-            favorites.sortedBy { fav ->
+            filteredFavorites.sortedBy { fav ->
                 haversineMeters(referenceLatLon.first, referenceLatLon.second, fav.latitude, fav.longitude)
             }
         } else {
-            favorites.sortedBy { it.name.lowercase(Locale.getDefault()) }
+            filteredFavorites.sortedBy { it.name.lowercase(Locale.getDefault()) }
         }
     }
 
@@ -2249,7 +2360,7 @@ fun FavoritesScreen(
             )
             .padding(12.dp)
     ) {
-        // Header row (56dp): FAVORITOS DisplayBox + close X button
+        // Header row (56dp): clickable search DisplayBox + optional clear X + close X button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2260,11 +2371,51 @@ fun FavoritesScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
+                    .clickable(onClick = onToggleSearchKeyboard)
             ) {
-                Text(
-                    text = "FAVORITOS",
-                    style = DashTextStyles.accent(20)
-                )
+                if (favoriteFilterInput.isEmpty()) {
+                    Text(
+                        text = "FAVORITOS",
+                        style = DashTextStyles.accent(20)
+                    )
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = favoriteFilterInput.uppercase(Locale.getDefault()),
+                            style = DashTextStyles.accent(20),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.Filled.Search,
+                            contentDescription = "Buscar favoritos",
+                            tint = DashColors.ACCENT,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+            if (favoriteFilterInput.isNotEmpty()) {
+                Spacer(modifier = Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .background(androidx.compose.ui.graphics.Color.Black, CircleShape)
+                        .clickable(onClick = onClearFilter),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "Limpiar filtro",
+                        tint = DashColors.BUTTON_ICON,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
             Spacer(modifier = Modifier.width(12.dp))
             Box(
@@ -2292,23 +2443,38 @@ fun FavoritesScreen(
                     .weight(1f),
                 contentAlignment = Alignment.Center
             ) {
-                DisplayBox(
-                    modifier = Modifier.padding(horizontal = 24.dp),
-                    horizontalPadding = 20,
-                    verticalPadding = 16
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (favoriteFilterInput.isNotBlank()) {
+                    val q = favoriteFilterInput.trim().uppercase(Locale.getDefault())
+                    DisplayBox(
+                        modifier = Modifier.padding(horizontal = 24.dp),
+                        horizontalPadding = 20,
+                        verticalPadding = 16
+                    ) {
                         Text(
-                            text = "NO HAY FAVORITOS AÚN.",
+                            text = "NO HAY RESULTADOS PARA '$q'",
                             style = DashTextStyles.accent(20),
                             textAlign = TextAlign.Center
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "MANTENÉ APRETADO UN PUNTO EN EL MAPA O TOCÁ ⭐ EN UN RESULTADO DE BÚSQUEDA PARA GUARDAR.",
-                            style = DashTextStyles.accent(14),
-                            textAlign = TextAlign.Center
-                        )
+                    }
+                } else {
+                    DisplayBox(
+                        modifier = Modifier.padding(horizontal = 24.dp),
+                        horizontalPadding = 20,
+                        verticalPadding = 16
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = "NO HAY FAVORITOS AÚN.",
+                                style = DashTextStyles.accent(20),
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "MANTENÉ APRETADO UN PUNTO EN EL MAPA O TOCÁ ⭐ EN UN RESULTADO DE BÚSQUEDA PARA GUARDAR.",
+                                style = DashTextStyles.accent(14),
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
                 }
             }
@@ -2372,6 +2538,24 @@ fun FavoritesScreen(
                     }
                 }
             }
+        }
+
+        if (showSearchKeyboard) {
+            Spacer(modifier = Modifier.height(8.dp))
+            CustomKeyboard(
+                onKeyPress = { key ->
+                    onFilterInputChange(favoriteFilterInput + key.uppercase(Locale.getDefault()))
+                },
+                onBackspace = {
+                    if (favoriteFilterInput.isNotEmpty()) {
+                        onFilterInputChange(favoriteFilterInput.dropLast(1))
+                    }
+                },
+                onSpace = {
+                    onFilterInputChange("$favoriteFilterInput ")
+                },
+                onMic = onMic
+            )
         }
     }
 }

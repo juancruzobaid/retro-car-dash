@@ -70,24 +70,23 @@ En orden de aparición:
 1. **Imports**
 2. **`DashColors` object** — constante única de color (`ACCENT`, `ACCENT_HEX`)
 3. **Clase `MainActivity`** — setup inicial (keep-screen-on, immersive, setContent)
-4. **`ColorCalibrationScreen` composable** — pantalla de prueba de 8 colores, útil para iterar el color del acento en pantallas con calibración rara. Hoy no se usa; se activa manualmente en `setContent`.
-5. **Data classes:** `SearchResult`, `SearchResponse`, `ManeuverPoint`, `RouteResult`
-6. **`MapScreen` composable** — la pantalla principal. Contiene:
+4. **Data classes:** `SearchResult`, `SearchResponse`, `ManeuverPoint`, `Lane`, `RouteResult`
+5. **`MapScreen` composable** — la pantalla principal. Contiene:
    - Estados (`isChaseView`, `routeGeometry`, `searchQuery`, etc.)
    - Launchers (`permissionLauncher`, `speechLauncher`)
    - `LaunchedEffect` y `DisposableEffect` para GPS, TTS, routing, reverse geocode
    - El `Box` con `AndroidView(MapView)` + overlays
    - El `ModalBottomSheet` del buscador con `CustomKeyboard`
-7. **`applyChaseView` helper** — fuerza Chase View con padding 80-20%
-8. **`searchPlaces`** — llama a Photon
-9. **`fetchRoute`** — llama a Valhalla
-10. **`decodePolyline`** — decode precision 6 de la geometry de Valhalla
-11. **`maneuverIcon`** — mapea tipo Valhalla a `ImageVector` de Material
-12. **`haversineMeters`** — distancia GPS en metros
-13. **`fetchCurrentStreet`** — llama a Nominatim reverse
-14. **`enableLocation`** — activa el location component de MapLibre
-15. **`KeyboardKey` composable** — una tecla
-16. **`CustomKeyboard` composable** — el teclado QWERTY completo
+6. **`applyChaseView` helper** — fuerza Chase View con padding 80-20%
+7. **`searchPlaces`** — llama a Photon
+8. **`fetchRoute`** — llama a Valhalla
+9. **`decodePolyline`** — decode precision 6 de la geometry de Valhalla
+10. **`maneuverIcon`** — mapea tipo Valhalla a `ImageVector` de Material
+11. **`haversineMeters`** — distancia GPS en metros
+12. **`fetchCurrentStreet`** — llama a Nominatim reverse
+13. **`enableLocation`** — activa el location component de MapLibre
+14. **`KeyboardKey` composable** — una tecla
+15. **`CustomKeyboard` composable** — el teclado QWERTY completo
 
 ## Convenciones
 

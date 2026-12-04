@@ -23,6 +23,8 @@ Zero Google Play Services dependency. Works on a de-Googled Android tablet (F-Dr
   - Chase View auto-applied on first GPS fix and when a new route is set.
 - 🧭 **Destination search** with Photon by Komoot (fuzzy matching over OpenStreetMap — "zuviria" finds "José María Zuviría").
 - ⭐ **Favoritos persistentes** con Room: guardá destinos frecuentes (casa, trabajo, abuela) desde el buscador o manteniendo apretado un punto en el mapa, ordenados por cercanía.
+- 🔎 **Búsqueda dentro de favoritos** para filtrar la lista por nombre o dirección.
+- 📡 **Indicador de estado GPS** color-coded en el bottom bar (fix / cache / sin posición).
 - 🛣️ **Turn-by-turn routing** via Stadia Maps Valhalla:
   - Route polyline drawn on map.
   - ETA + total time + distance displayed.
