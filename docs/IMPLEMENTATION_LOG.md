@@ -2,6 +2,21 @@
 
 > Entradas más recientes al principio. Cada entrega real suma una entrada con `Qué / Hecho / Pendiente / Refs`.
 
+## 2026-12-04 — v0.3.1: last-known-location cache para distancias de favoritos
+
+**Qué:** antes, si la app arrancaba sin GPS fresco los favoritos aparecían ordenados alfabéticamente aunque la posición del auto no hubiera cambiado. Ahora se persiste la última posición conocida y se usa como fallback.
+
+**Hecho:**
+- Nuevo `SharedPreferences` "retrocardash_loc_cache" con keys `last_lat`, `last_lon`, `last_ts`.
+- Nuevo state `cachedLocation` que se lee al startup.
+- Nuevo `LaunchedEffect` que persiste la posición cada 30s mientras la app está activa (solo si hay fix fresco).
+- `FavoritesScreen` ahora decide la referencia con prioridad: fix fresco > cache persistido > orden alfabético.
+- Display de distancia por fila usa la misma referencia.
+
+**Refs:** commit nuevo.
+
+---
+
 ## 2026-12-04 — UX favoritos: abrir lista tras guardar + alinear columnas
 
 **Qué:** dos pulidos de UX en el feature favoritos v1.

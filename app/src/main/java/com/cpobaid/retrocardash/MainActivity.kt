@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -71,6 +72,7 @@ import com.cpobaid.retrocardash.data.AppDatabase
 import com.cpobaid.retrocardash.data.Favorite
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -243,6 +245,14 @@ fun MapScreen(modifier: Modifier = Modifier) {
     var favoriteNameInput by remember { mutableStateOf("") }
     var favoriteToDelete by remember { mutableStateOf<Favorite?>(null) }
 
+    // Cache de última posición GPS conocida (fallback para distancias de favoritos sin fix fresco)
+    val locPrefs = remember { context.getSharedPreferences("retrocardash_loc_cache", Context.MODE_PRIVATE) }
+    var cachedLocation by remember {
+        val lat = locPrefs.getString("last_lat", null)?.toDoubleOrNull()
+        val lon = locPrefs.getString("last_lon", null)?.toDoubleOrNull()
+        mutableStateOf(if (lat != null && lon != null) Pair(lat, lon) else null)
+    }
+
     var hasLocationPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(
@@ -343,6 +353,23 @@ fun MapScreen(modifier: Modifier = Modifier) {
                 }
             }
             delay(500L)
+        }
+    }
+
+    // Persiste la última posición GPS cada 30s mientras la app esté activa
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            delay(30_000)
+            val map = mapLibreMapInstance
+            val loc = map?.locationComponent?.takeIf { it.isLocationComponentActivated }?.lastKnownLocation
+            if (loc != null) {
+                cachedLocation = Pair(loc.latitude, loc.longitude)
+                locPrefs.edit {
+                    putString("last_lat", loc.latitude.toString())
+                    putString("last_lon", loc.longitude.toString())
+                    putLong("last_ts", System.currentTimeMillis())
+                }
+            }
         }
     }
 
@@ -1446,13 +1473,15 @@ fun MapScreen(modifier: Modifier = Modifier) {
 
         // Full-screen Favorites overlay
         if (showFavorites && saveFavoriteFrom == null) {
-            val currentLoc = mapLibreMapInstance
-                ?.takeIf { it.locationComponent.isLocationComponentActivated }
-                ?.locationComponent?.lastKnownLocation
+            val freshLoc = mapLibreMapInstance
+                ?.locationComponent
+                ?.takeIf { it.isLocationComponentActivated }
+                ?.lastKnownLocation
             FavoritesScreen(
                 favorites = favoritesList,
-                currentLat = currentLoc?.latitude,
-                currentLon = currentLoc?.longitude,
+                currentLat = freshLoc?.latitude,
+                currentLon = freshLoc?.longitude,
+                cachedLocation = cachedLocation,
                 onSelect = { fav ->
                     coroutineScope.launch {
                         val map = mapLibreMapInstance ?: return@launch
@@ -2089,14 +2118,22 @@ fun FavoritesScreen(
     favorites: List<Favorite>,
     currentLat: Double?,
     currentLon: Double?,
+    cachedLocation: Pair<Double, Double>?,
     onSelect: (Favorite) -> Unit,
     onLongClick: (Favorite) -> Unit,
     onClose: () -> Unit
 ) {
-    val sortedFavorites = remember(favorites, currentLat, currentLon) {
-        if (currentLat != null && currentLon != null) {
+    // Prioridad: fix fresco > cache persistido > orden alfabético
+    val referenceLatLon: Pair<Double, Double>? = when {
+        currentLat != null && currentLon != null -> Pair(currentLat, currentLon)
+        cachedLocation != null -> cachedLocation
+        else -> null
+    }
+
+    val sortedFavorites = remember(favorites, referenceLatLon) {
+        if (referenceLatLon != null) {
             favorites.sortedBy { fav ->
-                haversineMeters(currentLat, currentLon, fav.latitude, fav.longitude)
+                haversineMeters(referenceLatLon.first, referenceLatLon.second, fav.latitude, fav.longitude)
             }
         } else {
             favorites.sortedBy { it.name.lowercase(Locale.getDefault()) }
@@ -2185,9 +2222,9 @@ fun FavoritesScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(sortedFavorites, key = { it.id }) { fav ->
-                    val distanceText = if (currentLat != null && currentLon != null) {
+                    val distanceText = if (referenceLatLon != null) {
                         formatFavoriteDistance(
-                            haversineMeters(currentLat, currentLon, fav.latitude, fav.longitude)
+                            haversineMeters(referenceLatLon.first, referenceLatLon.second, fav.latitude, fav.longitude)
                         )
                     } else {
                         "—"

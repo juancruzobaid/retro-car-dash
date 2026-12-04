@@ -28,7 +28,7 @@ Open source bajo MIT en https://github.com/juancruzobaid/retro-car-dash. Se dise
 | Reverse geocoding | Nominatim OSM | público |
 | Voz salida | Android TextToSpeech | sistema |
 | Voz entrada | Android RecognizerIntent | sistema |
-| Persistencia | Room | 2.6.1 |
+| Persistencia | Room + SharedPreferences (cache de última posición GPS) | 2.6.1 / sistema |
 | Build | Gradle Kotlin DSL | — |
 | Min SDK | Android 10 (API 29) | — |
 | Target SDK | API 37 | — |
