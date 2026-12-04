@@ -13,14 +13,14 @@ interface FavoriteDao {
     fun getAllFlow(): Flow<List<Favorite>>
 
     @Insert
-    suspend fun insert(favorite: Favorite): Long
+    fun insert(favorite: Favorite): Long
 
     @Update
-    suspend fun update(favorite: Favorite)
+    fun update(favorite: Favorite): Int
 
     @Delete
-    suspend fun delete(favorite: Favorite)
+    fun delete(favorite: Favorite): Int
 
     @Query("DELETE FROM favorites WHERE id = :id")
-    suspend fun deleteById(id: Long)
+    fun deleteById(id: Long): Int
 }

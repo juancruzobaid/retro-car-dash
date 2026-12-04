@@ -2,6 +2,21 @@
 
 > Entradas más recientes al principio. Cada entrega real suma una entrada con `Qué / Hecho / Pendiente / Refs`.
 
+## 2026-12-03 — Fix KSP2 bytecode compilation (Java 17 toolchain + non-suspend Room DAO)
+
+**Qué:** resolver el error de compilación de `:app:kspDebugKotlin` (`unexpected jvm signature V`) configurando Java 17 toolchain en Gradle y adaptando la interfaz `FavoriteDao` para KSP2.
+
+**Hecho:**
+- `app/build.gradle.kts`: configurado `compileOptions` con `JavaVersion.VERSION_17`, `jvmToolchain(17)` y `JvmTarget.JVM_17`.
+- `FavoriteDao.kt`: removido modificador `suspend` de operaciones de escritura/borrado (`insert`, `update`, `delete`, `deleteById`) asignando tipos de retorno explícitos (`Long` / `Int`). Evita el error de firmas `V` sintéticas en KSP2.
+- Build verificado con éxito (`assembleDebug`).
+
+**Pendiente:** Ninguno.
+
+**Refs:** `app/build.gradle.kts`, `FavoriteDao.kt`.
+
+---
+
 ## 2026-12-03 — Upgrade Kotlin & KSP for AGP 9 JVM signature compatibility
 
 **Qué:** actualizar versiones de Kotlin (2.1.20) y KSP (2.1.20-1.0.31) en `gradle/libs.versions.toml` para resolver el fallo de `:app:kspDebugKotlin` (`unexpected jvm signature V`) producido por la incompatibilidad de KSP 2.0.x con el bytecode de AGP 9.
