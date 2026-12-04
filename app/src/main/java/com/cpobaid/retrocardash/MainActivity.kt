@@ -17,9 +17,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -35,12 +38,15 @@ import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Straight
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TurnLeft
 import androidx.compose.material.icons.filled.TurnRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -61,6 +67,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.cpobaid.retrocardash.BuildConfig
+import com.cpobaid.retrocardash.data.AppDatabase
+import com.cpobaid.retrocardash.data.Favorite
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -187,7 +195,12 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-data class SearchResult(val displayName: String, val lat: Double, val lon: Double)
+data class SearchResult(
+    val displayName: String,
+    val lat: Double,
+    val lon: Double,
+    val shortName: String = displayName
+)
 
 data class SearchResponse(val results: List<SearchResult>, val error: String?)
 
@@ -208,12 +221,27 @@ data class RouteResult(
     val maneuvers: List<ManeuverPoint>
 )
 
+sealed class SaveFavoriteContext {
+    data class FromLongPress(val lat: Double, val lon: Double, val address: String) : SaveFavoriteContext()
+    data class FromSearch(val result: SearchResult) : SaveFavoriteContext()
+}
+
+private fun formatSearchResultAddress(result: SearchResult): String = result.displayName
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MapScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
+
+    val db = remember { AppDatabase.getInstance(context) }
+    val favoriteDao = remember { db.favoriteDao() }
+    val favoritesList by favoriteDao.getAllFlow().collectAsState(initial = emptyList())
+    var showFavorites by remember { mutableStateOf(false) }
+    var saveFavoriteFrom by remember { mutableStateOf<SaveFavoriteContext?>(null) }
+    var favoriteNameInput by remember { mutableStateOf("") }
+    var favoriteToDelete by remember { mutableStateOf<Favorite?>(null) }
 
     var hasLocationPermission by remember {
         mutableStateOf(
@@ -902,49 +930,74 @@ fun MapScreen(modifier: Modifier = Modifier) {
                                 .background(androidx.compose.ui.graphics.Color.Black)
                         ) {
                             items(searchResults) { result ->
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            showSearchSheet = false
-                                            searchQuery = ""
-                                            destination = LatLng(result.lat, result.lon)
-                                            coroutineScope.launch {
-                                                val map = mapLibreMapInstance
-                                                if (map != null && map.locationComponent.isLocationComponentActivated) {
-                                                    val loc = map.locationComponent.lastKnownLocation
-                                                    if (loc != null) {
-                                                        val route = fetchRoute(
-                                                            loc.latitude, loc.longitude,
-                                                            result.lat, result.lon,
-                                                            BuildConfig.STADIA_MAPS_API_KEY
-                                                        )
-                                                        if (route != null) {
-                                                            routeGeometry = route.geometry
-                                                            routeDistance = route.distanceKm
-                                                            routeDuration = route.durationSeconds / 60
-                                                            routeInstructions = route.instructions
-                                                            routeManeuvers = route.maneuvers
-                                                            nextManeuverIndex = 0
-                                                            nextManeuverDistance = 0
-                                                            spokenManeuvers.clear()
-                                                            lastClosestShapeIdx = 0
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable {
+                                                    showSearchSheet = false
+                                                    searchQuery = ""
+                                                    destination = LatLng(result.lat, result.lon)
+                                                    coroutineScope.launch {
+                                                        val map = mapLibreMapInstance
+                                                        if (map != null && map.locationComponent.isLocationComponentActivated) {
+                                                            val loc = map.locationComponent.lastKnownLocation
+                                                            if (loc != null) {
+                                                                val route = fetchRoute(
+                                                                    loc.latitude, loc.longitude,
+                                                                    result.lat, result.lon,
+                                                                    BuildConfig.STADIA_MAPS_API_KEY
+                                                                )
+                                                                if (route != null) {
+                                                                    routeGeometry = route.geometry
+                                                                    routeDistance = route.distanceKm
+                                                                    routeDuration = route.durationSeconds / 60
+                                                                    routeInstructions = route.instructions
+                                                                    routeManeuvers = route.maneuvers
+                                                                    nextManeuverIndex = 0
+                                                                    nextManeuverDistance = 0
+                                                                    spokenManeuvers.clear()
+                                                                    lastClosestShapeIdx = 0
 
-                                                            isChaseView = true
-                                                            mapLibreMapInstance?.let { m ->
-                                                                applyChaseView(m, context, hasRoute = true)
+                                                                    isChaseView = true
+                                                                    mapLibreMapInstance?.let { m ->
+                                                                        applyChaseView(m, context, hasRoute = true)
+                                                                    }
+                                                                }
                                                             }
                                                         }
                                                     }
                                                 }
-                                            }
+                                                .padding(vertical = 8.dp, horizontal = 8.dp)
+                                        ) {
+                                            Text(
+                                                text = result.displayName,
+                                                style = DashTextStyles.white(14)
+                                            )
                                         }
-                                        .padding(vertical = 8.dp, horizontal = 8.dp)
-                                ) {
-                                    Text(
-                                        text = result.displayName,
-                                        style = DashTextStyles.white(14)
-                                    )
+
+                                        Box(
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .clickable {
+                                                    val addr = formatSearchResultAddress(result)
+                                                    saveFavoriteFrom = SaveFavoriteContext.FromSearch(result)
+                                                    favoriteNameInput = result.shortName.ifBlank { addr }
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.StarBorder,
+                                                contentDescription = "Guardar favorito",
+                                                tint = DashColors.BUTTON_ICON,
+                                                modifier = Modifier.size(32.dp)
+                                            )
+                                        }
+                                    }
                                     HorizontalDivider(
                                         color = androidx.compose.ui.graphics.Color.DarkGray,
                                         modifier = Modifier.padding(top = 4.dp)
@@ -1019,7 +1072,10 @@ fun MapScreen(modifier: Modifier = Modifier) {
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     // IR button — DisplayBox styled clickable
                     Box(
                         modifier = Modifier
@@ -1065,6 +1121,36 @@ fun MapScreen(modifier: Modifier = Modifier) {
                             text = "IR",
                             style = DashTextStyles.accent(20)
                         )
+                    }
+
+                    // GUARDAR button — DisplayBox styled clickable with star icon
+                    DisplayBox(
+                        modifier = Modifier.clickable {
+                            val point = longPressPoint ?: return@clickable
+                            val addr = longPressAddress?.takeIf { it.isNotBlank() }
+                                ?: "Punto (${String.format(Locale.getDefault(), "%.5f", point.latitude)}, ${String.format(Locale.getDefault(), "%.5f", point.longitude)})"
+                            saveFavoriteFrom = SaveFavoriteContext.FromLongPress(point.latitude, point.longitude, addr)
+                            favoriteNameInput = addr
+                            longPressPoint = null
+                            longPressAddress = null
+                        },
+                        horizontalPadding = 20,
+                        verticalPadding = 12,
+                        cornerRadius = 6
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Filled.Star,
+                                contentDescription = "Guardar favorito",
+                                tint = DashColors.ACCENT,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "GUARDAR",
+                                style = DashTextStyles.accent(18)
+                            )
+                        }
                     }
 
                     // X button — white icon on black circle
@@ -1288,7 +1374,7 @@ fun MapScreen(modifier: Modifier = Modifier) {
                         }
                     }
                 }
-                // RIGHT 50%: street display + volume button (white icon)
+                // RIGHT 50%: street display (or FAVORITOS button when search sheet is open) + volume button (white icon)
                 Row(
                     modifier = Modifier
                         .weight(0.5f)
@@ -1296,16 +1382,43 @@ fun MapScreen(modifier: Modifier = Modifier) {
                         .padding(start = 8.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    DisplayBox(
-                        modifier = Modifier.weight(1f).fillMaxHeight()
-                    ) {
-                        Text(
-                            text = if (currentStreetName.isNullOrBlank()) ""
-                                   else "Por $currentStreetName",
-                            style = DashTextStyles.accent(18),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    if (showSearchSheet) {
+                        DisplayBox(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clickable { showFavorites = true }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Star,
+                                    contentDescription = "Favoritos",
+                                    tint = DashColors.ACCENT,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "FAVORITOS",
+                                    style = DashTextStyles.accent(18),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    } else {
+                        DisplayBox(
+                            modifier = Modifier.weight(1f).fillMaxHeight()
+                        ) {
+                            Text(
+                                text = if (currentStreetName.isNullOrBlank()) ""
+                                       else "Por $currentStreetName",
+                                style = DashTextStyles.accent(18),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                     Box(
                         modifier = Modifier
@@ -1329,6 +1442,127 @@ fun MapScreen(modifier: Modifier = Modifier) {
                     }
                 }
             }
+        }
+
+        // Full-screen Favorites overlay
+        if (showFavorites && saveFavoriteFrom == null) {
+            val currentLoc = mapLibreMapInstance
+                ?.takeIf { it.locationComponent.isLocationComponentActivated }
+                ?.locationComponent?.lastKnownLocation
+            FavoritesScreen(
+                favorites = favoritesList,
+                currentLat = currentLoc?.latitude,
+                currentLon = currentLoc?.longitude,
+                onSelect = { fav ->
+                    coroutineScope.launch {
+                        val map = mapLibreMapInstance ?: return@launch
+                        val loc = map.locationComponent
+                            .takeIf { it.isLocationComponentActivated }
+                            ?.lastKnownLocation ?: return@launch
+                        val route = fetchRoute(
+                            loc.latitude, loc.longitude,
+                            fav.latitude, fav.longitude,
+                            BuildConfig.STADIA_MAPS_API_KEY
+                        )
+                        if (route != null) {
+                            routeGeometry = route.geometry
+                            routeDistance = route.distanceKm
+                            routeDuration = route.durationSeconds / 60
+                            routeInstructions = route.instructions
+                            routeManeuvers = route.maneuvers
+                            nextManeuverIndex = 0
+                            nextManeuverDistance = 0
+                            spokenManeuvers.clear()
+                            lastClosestShapeIdx = 0
+                            destination = LatLng(fav.latitude, fav.longitude)
+                            isChaseView = true
+                            applyChaseView(map, context, hasRoute = true)
+                            showFavorites = false
+                            showSearchSheet = false
+                            searchQuery = ""
+                            searchResults = emptyList()
+                        }
+                    }
+                },
+                onLongClick = { fav -> favoriteToDelete = fav },
+                onClose = { showFavorites = false }
+            )
+        }
+
+        // Delete favorite confirmation overlay (renders on top of FavoritesScreen)
+        favoriteToDelete?.let { fav ->
+            DeleteFavoriteOverlay(
+                favorite = fav,
+                onConfirm = {
+                    coroutineScope.launch {
+                        favoriteDao.delete(fav)
+                        favoriteToDelete = null
+                    }
+                },
+                onDismiss = { favoriteToDelete = null }
+            )
+        }
+
+        // Save favorite modal overlay (renders above everything)
+        saveFavoriteFrom?.let { saveCtx ->
+            val fullAddress = when (saveCtx) {
+                is SaveFavoriteContext.FromLongPress -> saveCtx.address
+                is SaveFavoriteContext.FromSearch -> formatSearchResultAddress(saveCtx.result)
+            }
+            SaveFavoriteOverlay(
+                address = fullAddress,
+                nameInput = favoriteNameInput,
+                onNameChange = { favoriteNameInput = it },
+                onSave = {
+                    coroutineScope.launch {
+                        val ctx = saveFavoriteFrom ?: return@launch
+                        val (lat, lon, address) = when (ctx) {
+                            is SaveFavoriteContext.FromLongPress -> Triple(ctx.lat, ctx.lon, ctx.address)
+                            is SaveFavoriteContext.FromSearch -> Triple(
+                                ctx.result.lat,
+                                ctx.result.lon,
+                                formatSearchResultAddress(ctx.result)
+                            )
+                        }
+                        val finalName = favoriteNameInput.trim().ifEmpty {
+                            address.ifBlank { "Favorito sin nombre" }
+                        }
+                        favoriteDao.insert(
+                            Favorite(
+                                name = finalName,
+                                address = address,
+                                latitude = lat,
+                                longitude = lon
+                            )
+                        )
+                        saveFavoriteFrom = null
+                        favoriteNameInput = ""
+                    }
+                },
+                onCancel = {
+                    saveFavoriteFrom = null
+                    favoriteNameInput = ""
+                },
+                onMic = {
+                    // TODO: reroute speechLauncher result to favoriteNameInput when SaveFavoriteOverlay is active
+                    try {
+                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            putExtra(
+                                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                            )
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-AR")
+                            putExtra(
+                                RecognizerIntent.EXTRA_PROMPT,
+                                "Decí el nombre del favorito"
+                            )
+                        }
+                        speechLauncher.launch(intent)
+                    } catch (e: Exception) {
+                        Log.e("RetroCarDash", "Speech recognition not available", e)
+                    }
+                }
+            )
         }
     }
 }
@@ -1433,7 +1667,8 @@ private suspend fun searchPlaces(
                                         val lon = coords.getDouble(0)
                                         val lat = coords.getDouble(1)
                                         if (displayName.isNotBlank()) {
-                                            results.add(SearchResult(displayName, lat, lon))
+                                            val shortName = name.ifBlank { mainPart }.ifBlank { displayName }
+                                            results.add(SearchResult(displayName, lat, lon, shortName))
                                         }
                                     }
                                 }
@@ -1825,3 +2060,355 @@ fun DisplayBox(
         content()
     }
 }
+
+private fun formatFavoriteDistance(meters: Double): String {
+    return if (meters < 1000.0) {
+        "${meters.toInt()} M"
+    } else {
+        String.format(Locale.getDefault(), "%.1f KM", meters / 1000.0)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun FavoritesScreen(
+    favorites: List<Favorite>,
+    currentLat: Double?,
+    currentLon: Double?,
+    onSelect: (Favorite) -> Unit,
+    onLongClick: (Favorite) -> Unit,
+    onClose: () -> Unit
+) {
+    val sortedFavorites = remember(favorites, currentLat, currentLon) {
+        if (currentLat != null && currentLon != null) {
+            favorites.sortedBy { fav ->
+                haversineMeters(currentLat, currentLon, fav.latitude, fav.longitude)
+            }
+        } else {
+            favorites.sortedBy { it.name.lowercase(Locale.getDefault()) }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(androidx.compose.ui.graphics.Color.Black)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
+            .padding(12.dp)
+    ) {
+        // Header row (56dp): FAVORITOS DisplayBox + close X button
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            DisplayBox(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            ) {
+                Text(
+                    text = "FAVORITOS",
+                    style = DashTextStyles.accent(20)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .background(androidx.compose.ui.graphics.Color.Black, CircleShape)
+                    .clickable(onClick = onClose),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "Cerrar favoritos",
+                    tint = DashColors.BUTTON_ICON,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        if (sortedFavorites.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                DisplayBox(
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                    horizontalPadding = 20,
+                    verticalPadding = 16
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "NO HAY FAVORITOS AÚN.",
+                            style = DashTextStyles.accent(20),
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "MANTENÉ APRETADO UN PUNTO EN EL MAPA O TOCÁ ⭐ EN UN RESULTADO DE BÚSQUEDA PARA GUARDAR.",
+                            style = DashTextStyles.accent(14),
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(sortedFavorites, key = { it.id }) { fav ->
+                    val distanceText = if (currentLat != null && currentLon != null) {
+                        formatFavoriteDistance(
+                            haversineMeters(currentLat, currentLon, fav.latitude, fav.longitude)
+                        )
+                    } else {
+                        "—"
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min)
+                            .heightIn(min = 56.dp)
+                            .combinedClickable(
+                                onClick = { onSelect(fav) },
+                                onLongClick = { onLongClick(fav) }
+                            ),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        DisplayBox(
+                            modifier = Modifier
+                                .weight(0.3f)
+                                .fillMaxHeight()
+                        ) {
+                            Text(
+                                text = distanceText,
+                                style = DashTextStyles.accent(18),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                        DisplayBox(
+                            modifier = Modifier
+                                .weight(0.7f)
+                                .fillMaxHeight()
+                        ) {
+                            Text(
+                                text = fav.name.uppercase(Locale.getDefault()),
+                                style = DashTextStyles.accent(18),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DeleteFavoriteOverlay(
+    favorite: Favorite,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.85f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier.padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            DisplayBox(
+                horizontalPadding = 24,
+                verticalPadding = 16
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "¿BORRAR FAVORITO?",
+                        style = DashTextStyles.accent(20),
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = favorite.name.uppercase(Locale.getDefault()),
+                        style = DashTextStyles.accent(16),
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                DisplayBox(
+                    modifier = Modifier.clickable(onClick = onConfirm),
+                    horizontalPadding = 24,
+                    verticalPadding = 14,
+                    cornerRadius = 6
+                ) {
+                    Text(
+                        text = "SÍ, BORRAR",
+                        style = DashTextStyles.accent(18)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .background(androidx.compose.ui.graphics.Color.Black, CircleShape)
+                        .clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "NO",
+                        tint = DashColors.BUTTON_ICON,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SaveFavoriteOverlay(
+    address: String,
+    nameInput: String,
+    onNameChange: (String) -> Unit,
+    onSave: () -> Unit,
+    onCancel: () -> Unit,
+    onMic: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(androidx.compose.ui.graphics.Color.Black)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        DisplayBox(
+            horizontalPadding = 20,
+            verticalPadding = 8
+        ) {
+            Text(
+                text = "GUARDAR FAVORITO",
+                style = DashTextStyles.accent(18)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        Text(
+            text = "EN: $address",
+            style = DashTextStyles.gray(12),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        DisplayBox(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp),
+            horizontalPadding = 16,
+            verticalPadding = 10,
+            cornerRadius = 6
+        ) {
+            Text(
+                text = if (nameInput.isEmpty()) "|" else nameInput,
+                style = DashTextStyles.accent(24),
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            DisplayBox(
+                modifier = Modifier.clickable(onClick = onSave),
+                horizontalPadding = 28,
+                verticalPadding = 12,
+                cornerRadius = 6
+            ) {
+                Text(
+                    text = "GUARDAR",
+                    style = DashTextStyles.accent(18)
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .background(androidx.compose.ui.graphics.Color.Black, CircleShape)
+                    .clickable(onClick = onCancel),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "Cancelar",
+                    tint = DashColors.BUTTON_ICON,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.weight(1f))
+
+        CustomKeyboard(
+            onKeyPress = { ch -> onNameChange(nameInput + ch) },
+            onBackspace = {
+                if (nameInput.isNotEmpty()) {
+                    onNameChange(nameInput.dropLast(1))
+                }
+            },
+            onSpace = { onNameChange("$nameInput ") },
+            onMic = onMic
+        )
+    }
+}
+

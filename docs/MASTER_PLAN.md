@@ -8,7 +8,7 @@ Dashboard de navegación completo para auto, open source, pensado para una table
 2. **Datos del motor por OBD** — próxima ola (hardware pendiente)
 3. **Servicios del auto** — favoritos, calendario, tráfico, radares, música, etc.
 
-## Estado actual (v0.2)
+## Estado actual (v0.3)
 
 Fase 1 **completa en escritorio/emulador**. Pendiente de validar en calle.
 
@@ -24,6 +24,7 @@ Fase 1 **completa en escritorio/emulador**. Pendiente de validar en calle.
 - ✅ Próxima maniobra con metros que faltan y texto hasta 2 líneas
 - ✅ Reverse geocoding de la calle actual (Nominatim)
 - ✅ Chase View forzada al arrancar y al setear ruta nueva
+- ✅ Favoritos persistentes con Room (acceso desde buscador, agregar desde long-press y search)
 
 ## Roadmap
 
@@ -32,7 +33,7 @@ Fase 1 **completa en escritorio/emulador**. Pendiente de validar en calle.
 | **v0.1** | Prototipo: mapa + GPS + reverse geocode + Chase/God toggle | ✅ hecha (commit 11-10) |
 | **v0.2 UX pulida** | Teclado custom, voz TTS, voice input, layout unificado, color final E60000 | ✅ hecha (commit 11-11) |
 | **v0.2.1 Docs + cleanup** | Documentación (AGENTS/docs), refactor de eficiencia, cleanup código muerto | 🚧 en curso |
-| **v0.3 Favoritos** | Destinos guardados (casa, trabajo, abuela) con nombre custom | pendiente |
+| **v0.3 Favoritos** | Destinos guardados (casa, trabajo, abuela) con nombre custom | ✅ hecha (2026-12-03) |
 | **v0.4 Mapas offline** | Toggle online/offline + PMTiles Argentina generado y copiado a tablet | pendiente |
 | **v0.5 Lane guidance** | Flechitas de carril en la barra de próxima maniobra (datos ya en Valhalla) | pendiente |
 | **v0.6 OBD integration** | OBDLink CX BLE → datos del motor en pantalla (RPM, temp, voltaje) | pendiente hardware |
@@ -42,6 +43,9 @@ Fase 1 **completa en escritorio/emulador**. Pendiente de validar en calle.
 
 ## Backlog menor
 
+- Last-known-location cache para favoritos cuando no hay GPS fresco
+- Iconos y categorías para favoritos
+- Sync de favoritos con fuente externa (Google Maps, otro)
 - Dirección contínua en ruta larga → probar con dirección de instrucción muy larga para validar 2 líneas de texto
 - iDrive-style controller (ESP32 USB HID) — mucho futuro
 - Calendario como fuente de destinos sugeridos — futuro

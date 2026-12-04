@@ -10,7 +10,7 @@ Zero Google Play Services dependency. Works on a de-Googled Android tablet (F-Dr
 
 ---
 
-## ✨ Features (v0.2)
+## ✨ Features (v0.3)
 
 ### Map & navigation
 - 🗺️ **MapLibre Native** with OpenFreeMap dark style, custom styling:
@@ -22,6 +22,7 @@ Zero Google Play Services dependency. Works on a de-Googled Android tablet (F-Dr
   - Toggle by tapping the map.
   - Chase View auto-applied on first GPS fix and when a new route is set.
 - 🧭 **Destination search** with Photon by Komoot (fuzzy matching over OpenStreetMap — "zuviria" finds "José María Zuviría").
+- ⭐ **Favoritos persistentes** con Room: guardá destinos frecuentes (casa, trabajo, abuela) desde el buscador o manteniendo apretado un punto en el mapa, ordenados por cercanía.
 - 🛣️ **Turn-by-turn routing** via Stadia Maps Valhalla:
   - Route polyline drawn on map.
   - ETA + total time + distance displayed.
@@ -109,7 +110,7 @@ Zero Google Play Services dependency. Works on a de-Googled Android tablet (F-Dr
 |---------|-------|--------|
 | v0.1 | Prototype: map + GPS + Chase/God | ✅ |
 | v0.2 | UX pulida: custom keyboard, voice, layout unificado | ✅ |
-| v0.3 | Favoritos / saved destinations | ⏳ |
+| v0.3 | Favoritos / saved destinations | ✅ |
 | v0.4 | Mapas offline PMTiles + toggle online/offline | ⏳ |
 | v0.5 | Lane guidance visual | ⏳ |
 | v0.6 | OBD-II via OBDLink CX (BLE) — engine telemetry | ⏳ hardware |

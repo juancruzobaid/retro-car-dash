@@ -2,6 +2,32 @@
 
 > Entradas más recientes al principio. Cada entrega real suma una entrada con `Qué / Hecho / Pendiente / Refs`.
 
+## 2026-12-03 — Favoritos v1 (Room, acceso desde buscador, agregar desde long-press y search)
+
+**Qué:** implementar v0.3 de favoritos. Persistencia local con Room, acceso desde el panel derecho del buscador, dos puntos de agregado (long-press y search result), lista ordenada por cercanía (fallback alfabético), input de nombre custom opcional.
+
+**Hecho:**
+- Nuevos archivos en `data/`: Favorite (entity), FavoriteDao, AppDatabase (singleton).
+- Build: agregado KSP plugin + Room 2.6.1 (runtime, ktx, compiler) en `gradle/libs.versions.toml`, `build.gradle.kts` y `app/build.gradle.kts`.
+- MainActivity: nuevo panel derecho del buscador = botón "⭐ FAVORITOS" (reemplaza al street name solo cuando el buscador está abierto).
+- FavoritesScreen: overlay full-screen con LazyColumn, filas de 2 columnas (distancia | nombre), orden por distancia (fallback alfabético), empty state con instrucciones.
+- Tap en favorito → arma ruta como search result. Long-press → confirmación de borrado.
+- Long-press overlay del mapa: botón ⭐ GUARDAR agregado entre IR y X.
+- Search result: botón ⭐ en cada item (no interfiere con el tap de navegar).
+- SaveFavoriteOverlay: input de nombre (prellenado con dirección), CustomKeyboard reutilizado, botones GUARDAR / CANCELAR. Si el nombre queda vacío, se guarda la dirección completa como nombre.
+
+**Pendiente (v0.3.1):**
+- Last-known-location cache: guardar la última posición conocida en SharedPreferences para calcular distancias de favoritos incluso sin fix nuevo al abrir la app.
+
+**Backlog v0.4+:**
+- Iconos custom por favorito (Material icons seleccionables).
+- Agrupar favoritos por categoría (casa, trabajo, familia).
+- Sincronización con favoritos de Google Maps u otra fuente desde el celular (editar en el cel, aparecer en la tablet).
+
+**Refs:** commit nuevo.
+
+---
+
 ## 2026-12-03 — Long press en el mapa para navegar a un punto arbitrario
 
 **Qué:** permitir al usuario mantener presionado un punto en el mapa y marcarlo como destino sin pasar por el buscador por texto.

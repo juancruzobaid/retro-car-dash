@@ -28,6 +28,7 @@ Open source bajo MIT en https://github.com/juancruzobaid/retro-car-dash. Se dise
 | Reverse geocoding | Nominatim OSM | público |
 | Voz salida | Android TextToSpeech | sistema |
 | Voz entrada | Android RecognizerIntent | sistema |
+| Persistencia | Room | 2.6.1 |
 | Build | Gradle Kotlin DSL | — |
 | Min SDK | Android 10 (API 29) | — |
 | Target SDK | API 37 | — |
@@ -53,10 +54,14 @@ retro-car-dash/
         ├── AndroidManifest.xml    Landscape, immersive, permisos
         ├── res/                   Recursos estándar
         └── java/com/cpobaid/retrocardash/
-            └── MainActivity.kt    TODO el código (≈1500 líneas)
+            ├── MainActivity.kt    Monolito de UI + helpers
+            └── data/
+                ├── Favorite.kt    Room Entity
+                ├── FavoriteDao.kt Room DAO
+                └── AppDatabase.kt Room Database singleton
 ```
 
-**Nota sobre el archivo único:** `MainActivity.kt` concentra todas las responsabilidades. Es intencional mientras el proyecto cabe cómodamente en un archivo; split cuando supere ~2500 líneas o cuando se agregue una segunda pantalla real.
+**Nota sobre el archivo único:** ahora existe un package `data/` aparte para la capa de persistencia con Room (`Favorite`, `FavoriteDao`, `AppDatabase`), mientras que `MainActivity.kt` sigue siendo el monolito de UI; split adicional cuando supere ~2500 líneas o se ejecute la Fase 2 de refactor.
 
 ## Organización interna de `MainActivity.kt`
 
