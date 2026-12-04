@@ -2,6 +2,21 @@
 
 > Entradas más recientes al principio. Cada entrega real suma una entrada con `Qué / Hecho / Pendiente / Refs`.
 
+## 2026-12-04 — UX: indicador GPS cambia a pixel-art de satélite tachado (modo aviso)
+
+**Qué:** cambiar el indicador GPS del dot color-coded (3 estados) a un ícono pixel-art de satélite tachado en naranja, posicionado a la izquierda del botón DESTINO en el bottom bar sin ruta, visible solo cuando no hay fix fresco. Minimalismo: cuando anda bien, nada en pantalla.
+
+**Hecho:**
+- Nuevo `res/drawable/ic_satellite_off_pixel.xml` (vector pixel-art 24x24, monocromo para tintarlo desde Compose).
+- Removido `gpsIndicatorColor` y el dot GPS de ambos estados del bottom bar (con y sin ruta).
+- Nuevo Icon en el sub-panel izquierdo del bottom bar sin ruta, a la izquierda del botón DESTINO, con tint `#FF9500`, visible solo si no hay fix fresco.
+- Polling de `hasFreshGpsFix` mantenido (para la condición de visibilidad del icono).
+- Cuando hay ruta activa, no se muestra el aviso (comportamiento consciente para v1; se puede iterar).
+
+**Refs:** commit nuevo.
+
+---
+
 ## 2026-12-04 — Cleanup v0.2.1 cerrado + GPS indicator + búsqueda en favoritos
 
 **Qué:** paquete de cleanup pendiente de v0.2.1 más dos features chicos del backlog.

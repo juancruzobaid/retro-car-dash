@@ -26,7 +26,7 @@ Fase 1 **completa en escritorio/emulador**. Pendiente de validar en calle.
 - ✅ Chase View forzada al arrancar y al setear ruta nueva
 - ✅ Favoritos persistentes con Room (acceso desde buscador, agregar desde long-press y search)
 - ✅ Cache de última posición GPS en SharedPreferences (v0.3.1 completa) para distancias de favoritos sin fix fresco
-- ✅ Indicador de estado GPS color-coded en el bottom bar (fix fresco / cache / sin posición)
+- ✅ Aviso de falla GPS: ícono pixel-art de satélite tachado (naranja `#FF9500`) a la izquierda del botón DESTINO cuando no hay fix fresco (oculto si el GPS anda bien)
 - ✅ Búsqueda dentro de la lista de favoritos (filtro case-insensitive por nombre o dirección con `CustomKeyboard`)
 
 ## Roadmap

@@ -56,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -1256,18 +1257,6 @@ fun MapScreen(modifier: Modifier = Modifier) {
             }
         }
 
-        // GPS status indicator color: ACCENT = fresh fix, amber = cached SharedPreferences, gray = none
-        val freshFix = mapLibreMapInstance
-            ?.locationComponent
-            ?.takeIf { it.isLocationComponentActivated }
-            ?.lastKnownLocation
-        val gpsIndicatorColor = when {
-            hasFreshGpsFix && freshFix != null -> DashColors.ACCENT
-            freshFix != null -> DashColors.ACCENT
-            cachedLocation != null -> androidx.compose.ui.graphics.Color(0xFFCCAA00)
-            else -> androidx.compose.ui.graphics.Color(0xFF666666)
-        }
-
         // Unified Bottom Panel (conditional structure based on active route)
         if (routeGeometry.isNotEmpty() && nextManeuverIndex < routeManeuvers.size) {
             // ====================================================
@@ -1328,7 +1317,7 @@ fun MapScreen(modifier: Modifier = Modifier) {
                 }
 
                 // RIGHT 50%: top line (route info display + cancel button),
-                //           bottom line (street display + GPS dot + volume button)
+                //           bottom line (street display + volume button)
                 Column(
                     modifier = Modifier.weight(0.5f).fillMaxHeight()
                 ) {
@@ -1402,38 +1391,25 @@ fun MapScreen(modifier: Modifier = Modifier) {
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Row(
+                        Box(
                             modifier = Modifier
                                 .fillMaxHeight()
-                                .padding(start = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                .width(64.dp)
+                                .clickable {
+                                    ttsEnabled = !ttsEnabled
+                                    // Stop any speech in progress when muting
+                                    if (!ttsEnabled) tts.value?.stop()
+                                },
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(10.dp)
-                                    .background(gpsIndicatorColor, CircleShape)
+                            Icon(
+                                imageVector = if (ttsEnabled) Icons.AutoMirrored.Filled.VolumeUp
+                                             else Icons.AutoMirrored.Filled.VolumeOff,
+                                contentDescription = if (ttsEnabled) "Silenciar"
+                                                    else "Activar voz",
+                                tint = DashColors.BUTTON_ICON,
+                                modifier = Modifier.size(32.dp)
                             )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .width(64.dp)
-                                    .clickable {
-                                        ttsEnabled = !ttsEnabled
-                                        // Stop any speech in progress when muting
-                                        if (!ttsEnabled) tts.value?.stop()
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (ttsEnabled) Icons.AutoMirrored.Filled.VolumeUp
-                                                 else Icons.AutoMirrored.Filled.VolumeOff,
-                                    contentDescription = if (ttsEnabled) "Silenciar"
-                                                        else "Activar voz",
-                                    tint = DashColors.BUTTON_ICON,
-                                    modifier = Modifier.size(32.dp)
-                                )
-                            }
                         }
                     }
                 }
@@ -1450,7 +1426,7 @@ fun MapScreen(modifier: Modifier = Modifier) {
                     .background(androidx.compose.ui.graphics.Color.Black),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // LEFT 50%: "Destino 🔍" — hybrid display-styled clickable box
+                // LEFT 50%: optional GPS-off warning icon + "Destino 🔍" — hybrid display-styled clickable box
                 Row(
                     modifier = Modifier
                         .weight(0.5f)
@@ -1458,9 +1434,25 @@ fun MapScreen(modifier: Modifier = Modifier) {
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (!hasFreshGpsFix) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .padding(end = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_satellite_off_pixel),
+                                contentDescription = "Sin señal GPS",
+                                tint = androidx.compose.ui.graphics.Color(0xFFFF9500),
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
                     DisplayBox(
                         modifier = Modifier
-                            .fillMaxSize()
+                            .weight(1f)
+                            .fillMaxHeight()
                             .clickable { showSearchSheet = !showSearchSheet }
                     ) {
                         Row(
@@ -1480,7 +1472,7 @@ fun MapScreen(modifier: Modifier = Modifier) {
                         }
                     }
                 }
-                // RIGHT 50%: street display (or FAVORITOS button when search sheet is open) + GPS dot + volume button (white icon)
+                // RIGHT 50%: street display (or FAVORITOS button when search sheet is open) + volume button (white icon)
                 Row(
                     modifier = Modifier
                         .weight(0.5f)
@@ -1526,38 +1518,25 @@ fun MapScreen(modifier: Modifier = Modifier) {
                             )
                         }
                     }
-                    Row(
+                    Box(
                         modifier = Modifier
                             .fillMaxHeight()
-                            .padding(start = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            .width(64.dp)
+                            .clickable {
+                                ttsEnabled = !ttsEnabled
+                                // Stop any speech in progress when muting
+                                if (!ttsEnabled) tts.value?.stop()
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .background(gpsIndicatorColor, CircleShape)
+                        Icon(
+                            imageVector = if (ttsEnabled) Icons.AutoMirrored.Filled.VolumeUp
+                                         else Icons.AutoMirrored.Filled.VolumeOff,
+                            contentDescription = if (ttsEnabled) "Silenciar"
+                                                else "Activar voz",
+                            tint = DashColors.BUTTON_ICON,
+                            modifier = Modifier.size(32.dp)
                         )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .width(64.dp)
-                                .clickable {
-                                    ttsEnabled = !ttsEnabled
-                                    // Stop any speech in progress when muting
-                                    if (!ttsEnabled) tts.value?.stop()
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (ttsEnabled) Icons.AutoMirrored.Filled.VolumeUp
-                                             else Icons.AutoMirrored.Filled.VolumeOff,
-                                contentDescription = if (ttsEnabled) "Silenciar"
-                                                    else "Activar voz",
-                                tint = DashColors.BUTTON_ICON,
-                                modifier = Modifier.size(32.dp)
-                            )
-                        }
                     }
                 }
             }

@@ -1,0 +1,31 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- Antena corta superior -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M11,3 h2 v4 h-2 z" />
+
+    <!-- Panel solar izquierdo (marco pixel-art + brazo conector) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M1,8 h6 v2 h-6 z M1,10 h2 v4 h-2 z M5,10 h2 v1 h-2 z M5,11 h4 v1 h-4 z M5,12 h3 v1 h-3 z M5,13 h2 v1 h-2 z M1,14 h5 v1 h-5 z M1,15 h4 v1 h-4 z" />
+
+    <!-- Cuerpo central del satélite (con recorte diagonal para legibilidad monocroma) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M9,7 h4 v1 h-4 z M9,8 h3 v1 h-3 z M9,9 h2 v1 h-2 z M9,10 h1 v1 h-1 z M14,13 h1 v1 h-1 z M13,14 h2 v1 h-2 z M12,15 h3 v1 h-3 z M11,16 h4 v1 h-4 z" />
+
+    <!-- Panel solar derecho (marco pixel-art + brazo conector) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M19,8 h4 v1 h-4 z M18,9 h5 v1 h-5 z M17,10 h2 v1 h-2 z M21,10 h2 v4 h-2 z M16,11 h3 v1 h-3 z M15,12 h4 v1 h-4 z M17,13 h2 v1 h-2 z M17,14 h6 v2 h-6 z" />
+
+    <!-- Tacha diagonal pixel-art gruesa (abajo-izq a arriba-der, sin curvas ni anti-aliasing) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M21,1 h2 v1 h-2 z M20,2 h3 v1 h-3 z M19,3 h3 v1 h-3 z M18,4 h3 v1 h-3 z M17,5 h3 v1 h-3 z M16,6 h3 v1 h-3 z M15,7 h3 v1 h-3 z M14,8 h3 v1 h-3 z M13,9 h3 v1 h-3 z M12,10 h3 v1 h-3 z M11,11 h3 v1 h-3 z M10,12 h3 v1 h-3 z M9,13 h3 v1 h-3 z M8,14 h3 v1 h-3 z M7,15 h3 v1 h-3 z M6,16 h3 v1 h-3 z M5,17 h3 v1 h-3 z M4,18 h3 v1 h-3 z M3,19 h3 v1 h-3 z M2,20 h3 v1 h-3 z M1,21 h3 v1 h-3 z M1,22 h2 v1 h-2 z" />
+</vector>
