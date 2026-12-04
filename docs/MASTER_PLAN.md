@@ -47,6 +47,7 @@ Fase 1 **completa en escritorio/emulador**. Pendiente de validar en calle.
 
 ## Backlog menor
 
+- **Sistema de telemetría completo** — futuro: cuando la app corre, va guardando un log estructurado (JSON lines o similar) de todo lo relevante: GPS, llamadas de red, errores, eventos de UI, uso de memoria, estado del location component. Se sincroniza automáticamente con el servidor casa (InfluxDB/Grafana o similar) cuando hay WiFi disponible. El log local actual en `/sdcard/Android/data/com.cpobaid.retrocardash/files/retrocardash_debug.log` es la base de esto y se podría expandir a un pipeline completo.
 - Lane guidance con iconos compuestos (un carril con varias flechas simultáneas)
 - Iconos y categorías para favoritos
 - Sync de favoritos con fuente externa (Google Maps, otro)

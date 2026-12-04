@@ -31,6 +31,7 @@ Zero Google Play Services dependency. Works on a de-Googled Android tablet (F-Dr
   - Next maneuver with vector icons (TurnLeft, TurnRight, Straight, Flag, etc.), distance to it ("A 250 m"), and instruction text up to 2 lines.
   - Correct "next maneuver" logic using Valhalla's `begin_shape_index` relative to user's closest point on the route (skips "start" maneuver types).
 - 🛣️ **Lane guidance visual**: carriles de la próxima maniobra mostrados como fila de flechas sobre el maneuver box, resaltando los recomendados por Valhalla.
+- 🔧 **Pantalla de debug** accesible con triple-tap en la esquina superior izquierda: GPS, red, sistema en tiempo real.
 
 ### Voice
 - 🔊 **Text-to-Speech turn-by-turn** in Argentine Spanish (es-AR):

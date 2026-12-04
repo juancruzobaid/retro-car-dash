@@ -2,6 +2,25 @@
 
 > Entradas más recientes al principio. Cada entrega real suma una entrada con `Qué / Hecho / Pendiente / Refs`.
 
+## 2026-12-04 — Instrumentación GPS/sistema + robustez
+
+**Qué:** Usuario reportó que la app se tilda en calle y pierde GPS sin que el indicador de satélite tachado se active. Paquete de diagnóstico + preventivo.
+
+**Hecho:**
+- Fix del indicador GPS: ahora `hasFreshGpsFix` se basa en el timestamp del último update (threshold 15s), no en `lastKnownLocation != null` (que persistía indefinidamente). Nuevos states `lastGpsUpdateMs` y `lastKnownLocationTime` con comparación en el loop de 500ms.
+- `DiagLogger` singleton: escribe a `/sdcard/Android/data/com.cpobaid.retrocardash/files/retrocardash_debug.log` (via `context.getExternalFilesDir(null)`, sin permisos extra en Android 10+). Rotación a 5MB (`.log.1`). API para `gpsFix`/`gpsLost`/`netCall`/`error`/`memory`/`log`. Llamadas distribuidas en los puntos críticos (loops GPS, net calls de Photon/Nominatim/Valhalla, catches, memoria cada 30s).
+- `DebugScreen`: overlay full-screen accesible por triple-tap en la esquina superior izquierda (80x80dp). Muestra en tiempo real GPS (último fix, total, lat/lon, accuracy, estado), Net (Photon/Nominatim/Valhalla con timestamps y resultado), System (memoria, batería, uptime), Log file (path + size). Refresca cada 1s.
+- Watchdog del location component: cada 10s chequea edad del último update; si pasa 30s, re-activa el location component via disable/enable.
+- Nominatim: timeout 5s (connect + read), backoff exponencial 10s → 20s → 40s → 60s max, reset en primer success.
+
+**Pendiente diagnóstico próxima vez en calle:**
+- Abrir `DebugScreen` antes de cerrar la app, screenshot.
+- Recuperar el log via ADB pull: `adb pull /sdcard/Android/data/com.cpobaid.retrocardash/files/retrocardash_debug.log`.
+
+**Refs:** commit nuevo.
+
+---
+
 ## 2026-12-04 — UX: indicador GPS cambia a pixel-art de satélite tachado (modo aviso)
 
 **Qué:** cambiar el indicador GPS del dot color-coded (3 estados) a un ícono pixel-art de satélite tachado en naranja, posicionado a la izquierda del botón DESTINO en el bottom bar sin ruta, visible solo cuando no hay fix fresco. Minimalismo: cuando anda bien, nada en pantalla.

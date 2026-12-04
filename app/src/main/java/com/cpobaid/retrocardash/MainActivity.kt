@@ -3,11 +3,15 @@ package com.cpobaid.retrocardash
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.os.BatteryManager
 import android.os.Bundle
+import android.os.SystemClock
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import android.util.Log
@@ -26,8 +30,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.RecordVoiceOver
@@ -76,6 +82,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.cpobaid.retrocardash.BuildConfig
 import com.cpobaid.retrocardash.data.AppDatabase
 import com.cpobaid.retrocardash.data.Favorite
+import com.cpobaid.retrocardash.diag.DiagLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -185,6 +192,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        DiagLogger.init(applicationContext)
+        DiagLogger.log("APP", "started v0.5.x build ${BuildConfig.VERSION_NAME}")
+
         // Keep screen always on while the app is running
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
@@ -261,6 +271,12 @@ fun MapScreen(modifier: Modifier = Modifier) {
     var favoriteNameInput by remember { mutableStateOf("") }
     var favoriteToDelete by remember { mutableStateOf<Favorite?>(null) }
     var hasFreshGpsFix by remember { mutableStateOf(false) }
+    var lastGpsUpdateMs by remember { mutableStateOf(0L) }
+    var lastKnownLocationTime by remember { mutableStateOf(0L) }
+    var nominatimBackoffMs by remember { mutableStateOf(0L) }
+    var showDebugScreen by remember { mutableStateOf(false) }
+    var debugTapCount by remember { mutableIntStateOf(0) }
+    var lastDebugTapMs by remember { mutableStateOf(0L) }
 
     // Cache de última posición GPS conocida (fallback para distancias de favoritos sin fix fresco)
     val locPrefs = remember { context.getSharedPreferences("retrocardash_loc_cache", Context.MODE_PRIVATE) }
@@ -394,19 +410,48 @@ fun MapScreen(modifier: Modifier = Modifier) {
         }
     }
 
-    // Actualiza el estado de fix GPS fresco cada 2s para el indicador del bottom bar
-    LaunchedEffect(mapLibreMapInstance) {
+    // Log de memoria del sistema cada 30s
+    LaunchedEffect(Unit) {
+        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         while (isActive) {
-            val loc = try {
-                mapLibreMapInstance
-                    ?.locationComponent
-                    ?.takeIf { it.isLocationComponentActivated }
-                    ?.lastKnownLocation
+            try {
+                if (activityManager != null) {
+                    val memInfo = ActivityManager.MemoryInfo()
+                    activityManager.getMemoryInfo(memInfo)
+                    val availMb = memInfo.availMem / (1024L * 1024L)
+                    val totalMb = memInfo.totalMem / (1024L * 1024L)
+                    DiagLogger.memory(availMb, totalMb)
+                }
             } catch (e: Exception) {
-                null
+                DiagLogger.error("SYS", "memory poll error", e)
             }
-            hasFreshGpsFix = loc != null
-            delay(2000L)
+            delay(30_000L)
+        }
+    }
+
+    // Watchdog del location component: cada 10s chequea edad del GPS; si >30s re-activa
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            delay(10_000L)
+            val ageMs = System.currentTimeMillis() - lastGpsUpdateMs
+            if (lastGpsUpdateMs > 0 && ageMs > 30_000L) {
+                DiagLogger.log("WATCHDOG", "GPS stale ${ageMs}ms, re-activating location component")
+                try {
+                    val map = mapLibreMapInstance
+                    val style = map?.style
+                    if (map != null && style != null) {
+                        // Desactivar y reactivar el location component
+                        if (map.locationComponent.isLocationComponentActivated) {
+                            map.locationComponent.isLocationComponentEnabled = false
+                        }
+                        delay(500L)
+                        enableLocation(context, map, style, isChaseView)
+                        DiagLogger.log("WATCHDOG", "location component re-activated")
+                    }
+                } catch (e: Exception) {
+                    DiagLogger.error("WATCHDOG", "re-activate failed", e)
+                }
+            }
         }
     }
 
@@ -468,7 +513,7 @@ fun MapScreen(modifier: Modifier = Modifier) {
                 if (style.getLayer(haloLayerId) != null) style.removeLayer(haloLayerId)
                 if (style.getSource(sourceId) != null) style.removeSource(sourceId)
             } catch (e: Exception) {
-                // ignore cleanup errors
+                DiagLogger.error("MAP", "longpress marker cleanup error", e)
             }
             val point = longPressPoint
             if (point != null) {
@@ -514,6 +559,7 @@ fun MapScreen(modifier: Modifier = Modifier) {
                 }
             } catch (e: Exception) {
                 Log.e("RetroCarDash", "Error updating street filter", e)
+                DiagLogger.error("MAP", "Error updating street filter", e)
             }
         }
     }
@@ -524,21 +570,40 @@ fun MapScreen(modifier: Modifier = Modifier) {
         }
     }
 
-    // Poll speed in real time every 500ms from lastKnownLocation
+    // Poll speed and GPS freshness in real time every 500ms from lastKnownLocation
     LaunchedEffect(mapLibreMapInstance) {
         val map = mapLibreMapInstance
         if (map != null) {
-            while (true) {
+            var gpsLostLogged = false
+            while (isActive) {
                 try {
-                    if (map.locationComponent.isLocationComponentActivated) {
-                        val location = map.locationComponent.lastKnownLocation
-                        if (location != null) {
-                            val speedMs = location.speed
+                    val locComp = map.locationComponent
+                    val isActivated = locComp.isLocationComponentActivated
+                    val isEnabled = isActivated && locComp.isLocationComponentEnabled
+                    DiagLogger.updateLocationComponentActive(isEnabled)
+                    if (isActivated) {
+                        val loc = locComp.lastKnownLocation
+                        if (loc != null) {
+                            val speedMs = loc.speed
                             currentSpeedKmh = (speedMs * 3.6f).toInt()
+                            if (loc.time != lastKnownLocationTime) {
+                                lastKnownLocationTime = loc.time
+                                lastGpsUpdateMs = System.currentTimeMillis()
+                                gpsLostLogged = false
+                                val accuracy = if (loc.hasAccuracy()) loc.accuracy else null
+                                DiagLogger.gpsFix(loc.latitude, loc.longitude, loc.time, accuracy)
+                            }
                         }
                     }
                 } catch (e: Exception) {
-                    // Ignore if location component is not yet ready
+                    DiagLogger.error("GPS", "GPS poll error", e)
+                }
+                val gpsAgeMs = System.currentTimeMillis() - lastGpsUpdateMs
+                val fresh = lastGpsUpdateMs > 0 && gpsAgeMs < 15_000L
+                hasFreshGpsFix = fresh
+                if (lastGpsUpdateMs > 0 && !fresh && !gpsLostLogged) {
+                    gpsLostLogged = true
+                    DiagLogger.gpsLost("stale_15s")
                 }
                 delay(500L)
             }
@@ -585,6 +650,7 @@ fun MapScreen(modifier: Modifier = Modifier) {
                 }
             } catch (e: Exception) {
                 Log.e("RetroCarDash", "TTS loop error", e)
+                DiagLogger.error("TTS", "TTS loop error", e)
             }
             delay(2000L)
         }
@@ -671,6 +737,7 @@ fun MapScreen(modifier: Modifier = Modifier) {
                 }
             } catch (e: Exception) {
                 Log.e("RetroCarDash", "Next maneuver loop error", e)
+                DiagLogger.error("NAV", "Next maneuver loop error", e)
             }
             delay(500L)
         }
@@ -692,16 +759,14 @@ fun MapScreen(modifier: Modifier = Modifier) {
     //   last successful geocode (parked, slow traffic, etc.) — the street name
     //   can't have changed, so we save Nominatim requests.
     // - Exponential backoff on repeated network failures to avoid hammering
-    //   Nominatim when the connection is bad: 3s, 6s, 12s, 24s, 48s (capped).
-    //   A successful response or a successful skip (no movement) resets the
-    //   backoff.
+    //   Nominatim when the connection is bad: 10s -> 20s -> 40s -> 60s max.
+    //   First successful response resets the backoff.
     LaunchedEffect(mapLibreMapInstance) {
         val map = mapLibreMapInstance
         if (map != null) {
             var lastGeoLat = Double.NaN
             var lastGeoLon = Double.NaN
-            var consecutiveFailures = 0
-            while (true) {
+            while (isActive) {
                 var didAttemptRequest = false
                 var requestSucceeded = false
                 try {
@@ -725,24 +790,26 @@ fun MapScreen(modifier: Modifier = Modifier) {
                         }
                     }
                 } catch (e: Exception) {
-                    // Silently ignore network failures
+                    DiagLogger.error("NOMINATIM", "Reverse geocode loop error", e)
                 }
-                // Only backoff when we actually tried and failed; skipping
-                // (parked) is a healthy state and resets the failure counter.
-                consecutiveFailures = if (didAttemptRequest && !requestSucceeded) {
-                    (consecutiveFailures + 1).coerceAtMost(4)
-                } else {
-                    0
+                if (didAttemptRequest && !requestSucceeded) {
+                    nominatimBackoffMs = if (nominatimBackoffMs == 0L) {
+                        10_000L
+                    } else {
+                        (nominatimBackoffMs * 2L).coerceAtMost(60_000L)
+                    }
+                } else if (requestSucceeded) {
+                    nominatimBackoffMs = 0L
                 }
-                // 3s * 2^failures: 3, 6, 12, 24, 48 seconds
-                val backoffDelay = 3000L shl consecutiveFailures
-                delay(backoffDelay)
+                val delayMs = if (nominatimBackoffMs > 0L) nominatimBackoffMs else 3000L
+                delay(delayMs)
             }
         }
     }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
+            DiagLogger.log("LIFECYCLE", "event=$event")
             when (event) {
                 Lifecycle.Event.ON_START -> mapView.onStart()
                 Lifecycle.Event.ON_RESUME -> mapView.onResume()
@@ -921,6 +988,7 @@ fun MapScreen(modifier: Modifier = Modifier) {
                             true
                         }
 
+                        DiagLogger.log("MAP", "style loaded, hasLocationPermission=$hasLocationPermission")
                         if (hasLocationPermission) {
                             enableLocation(context, mapLibreMap, style, isChaseView)
                         }
@@ -1096,6 +1164,7 @@ fun MapScreen(modifier: Modifier = Modifier) {
                             speechLauncher.launch(intent)
                         } catch (e: Exception) {
                             Log.e("RetroCarDash", "Speech recognition not available", e)
+                            DiagLogger.error("VOICE", "Speech recognition not available", e)
                         }
                     }
                 )
@@ -1577,6 +1646,7 @@ fun MapScreen(modifier: Modifier = Modifier) {
                         speechLauncher.launch(intent)
                     } catch (e: Exception) {
                         Log.e("RetroCarDash", "Speech recognition not available", e)
+                        DiagLogger.error("VOICE", "Speech recognition not available", e)
                     }
                 },
                 onSelect = { fav ->
@@ -1634,6 +1704,7 @@ fun MapScreen(modifier: Modifier = Modifier) {
                             favoriteToDelete = null
                         } catch (e: Exception) {
                             Log.e("RetroCarDash", "Error al borrar favorito", e)
+                            DiagLogger.error("DB", "Error al borrar favorito", e)
                         }
                     }
                 },
@@ -1681,6 +1752,7 @@ fun MapScreen(modifier: Modifier = Modifier) {
                             showFavorites = true
                         } catch (e: Exception) {
                             Log.e("RetroCarDash", "Error al guardar favorito", e)
+                            DiagLogger.error("DB", "Error al guardar favorito", e)
                         }
                     }
                 },
@@ -1705,8 +1777,42 @@ fun MapScreen(modifier: Modifier = Modifier) {
                         speechLauncher.launch(intent)
                     } catch (e: Exception) {
                         Log.e("RetroCarDash", "Speech recognition not available", e)
+                        DiagLogger.error("VOICE", "Speech recognition not available", e)
                     }
                 }
+            )
+        }
+
+        // Detector invisible de triple-tap (80dp x 80dp) en esquina superior izquierda para abrir DebugScreen
+        if (!showDebugScreen && !showFavorites && saveFavoriteFrom == null && favoriteToDelete == null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .size(80.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        val now = System.currentTimeMillis()
+                        if (now - lastDebugTapMs <= 1000L) {
+                            debugTapCount += 1
+                        } else {
+                            debugTapCount = 1
+                        }
+                        lastDebugTapMs = now
+                        if (debugTapCount >= 3) {
+                            debugTapCount = 0
+                            showDebugScreen = true
+                            DiagLogger.log("DEBUG", "DebugScreen opened")
+                        }
+                    }
+            )
+        }
+
+        // Overlay full-screen de diagnóstico en tiempo real
+        if (showDebugScreen) {
+            DebugScreen(
+                onClose = { showDebugScreen = false }
             )
         }
     }
@@ -1756,6 +1862,8 @@ private suspend fun searchPlaces(
     return withContext(Dispatchers.IO) {
         val results = mutableListOf<SearchResult>()
         var connection: HttpURLConnection? = null
+        val startMs = System.currentTimeMillis()
+        DiagLogger.netCall("photon", startMs, null)
         try {
             val encoded = URLEncoder.encode(query, "UTF-8")
             val urlBuilder = StringBuilder("https://photon.komoot.io/api/?q=$encoded&limit=8")
@@ -1820,19 +1928,26 @@ private suspend fun searchPlaces(
                             }
                         }
                     }
+                    DiagLogger.netCall("photon", startMs, System.currentTimeMillis(), null)
                     if (results.isEmpty()) {
                         return@withContext SearchResponse(emptyList(), "No features in response")
                     }
                     return@withContext SearchResponse(results, null)
                 } else {
+                    DiagLogger.netCall("photon", startMs, System.currentTimeMillis(), null)
                     return@withContext SearchResponse(emptyList(), "No features in response")
                 }
             } else {
-                return@withContext SearchResponse(emptyList(), "HTTP $responseCode")
+                val err = "HTTP $responseCode"
+                DiagLogger.netCall("photon", startMs, System.currentTimeMillis(), err)
+                return@withContext SearchResponse(emptyList(), err)
             }
         } catch (e: Exception) {
             Log.e("RetroCarDash", "Search error", e)
-            return@withContext SearchResponse(emptyList(), e.localizedMessage ?: "Unknown error")
+            DiagLogger.error("PHOTON", "Search error", e)
+            val err = e.localizedMessage ?: e.javaClass.simpleName
+            DiagLogger.netCall("photon", startMs, System.currentTimeMillis(), err)
+            return@withContext SearchResponse(emptyList(), err)
         } finally {
             connection?.disconnect()
         }
@@ -1848,6 +1963,8 @@ private suspend fun fetchRoute(
 ): RouteResult? {
     return withContext(Dispatchers.IO) {
         var connection: HttpURLConnection? = null
+        val startMs = System.currentTimeMillis()
+        DiagLogger.netCall("valhalla", startMs, null)
         try {
             val urlString = "https://api.stadiamaps.com/route/v1?api_key=$apiKey"
             val url = URL(urlString)
@@ -1873,7 +1990,8 @@ private suspend fun fetchRoute(
 
             connection.outputStream.write(requestBody.toString().toByteArray(Charsets.UTF_8))
 
-            if (connection.responseCode == HttpURLConnection.HTTP_OK) {
+            val responseCode = connection.responseCode
+            if (responseCode == HttpURLConnection.HTTP_OK) {
                 val response = connection.inputStream.bufferedReader().use { it.readText() }
                 val json = JSONObject(response)
                 if (json.has("trip")) {
@@ -1936,12 +2054,17 @@ private suspend fun fetchRoute(
                             }
                         }
 
+                        DiagLogger.netCall("valhalla", startMs, System.currentTimeMillis(), null)
                         return@withContext RouteResult(geometry, length, time, instructions, maneuverPoints)
                     }
                 }
+                DiagLogger.netCall("valhalla", startMs, System.currentTimeMillis(), "No route in response")
+            } else {
+                DiagLogger.netCall("valhalla", startMs, System.currentTimeMillis(), "HTTP $responseCode")
             }
         } catch (e: Exception) {
-            // Ignore
+            DiagLogger.error("VALHALLA", "Route fetch error", e)
+            DiagLogger.netCall("valhalla", startMs, System.currentTimeMillis(), e.localizedMessage ?: e.javaClass.simpleName)
         } finally {
             connection?.disconnect()
         }
@@ -2060,6 +2183,8 @@ private fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Doub
 private suspend fun fetchCurrentStreet(lat: Double, lon: Double): String? {
     return withContext(Dispatchers.IO) {
         var connection: HttpURLConnection? = null
+        val startMs = System.currentTimeMillis()
+        DiagLogger.netCall("nominatim", startMs, null)
         try {
             val urlString = "https://nominatim.openstreetmap.org/reverse?lat=$lat&lon=$lon&format=json&zoom=17&addressdetails=1"
             val url = URL(urlString)
@@ -2069,9 +2194,11 @@ private suspend fun fetchCurrentStreet(lat: Double, lon: Double): String? {
             connection.connectTimeout = 5000
             connection.readTimeout = 5000
 
-            if (connection.responseCode == HttpURLConnection.HTTP_OK) {
+            val responseCode = connection.responseCode
+            if (responseCode == HttpURLConnection.HTTP_OK) {
                 val response = connection.inputStream.bufferedReader().use { it.readText() }
                 val json = JSONObject(response)
+                var streetName: String? = null
                 if (json.has("address")) {
                     val address = json.getJSONObject("address")
                     val fields = listOf("road", "pedestrian", "cycleway", "footway")
@@ -2079,14 +2206,20 @@ private suspend fun fetchCurrentStreet(lat: Double, lon: Double): String? {
                         if (address.has(field)) {
                             val value = address.optString(field)
                             if (!value.isNullOrBlank()) {
-                                return@withContext value
+                                streetName = value
+                                break
                             }
                         }
                     }
                 }
+                DiagLogger.netCall("nominatim", startMs, System.currentTimeMillis(), null)
+                return@withContext streetName
+            } else {
+                DiagLogger.netCall("nominatim", startMs, System.currentTimeMillis(), "HTTP $responseCode")
             }
         } catch (e: Exception) {
-            // Silently ignore network failures
+            DiagLogger.error("NOMINATIM", "Reverse geocode error", e)
+            DiagLogger.netCall("nominatim", startMs, System.currentTimeMillis(), e.localizedMessage ?: e.javaClass.simpleName)
         } finally {
             connection?.disconnect()
         }
@@ -2122,6 +2255,8 @@ private fun enableLocation(
         locationComponent.isLocationComponentEnabled = true
         locationComponent.cameraMode = if (isChaseView) CameraMode.TRACKING_GPS else CameraMode.TRACKING
         locationComponent.renderMode = RenderMode.COMPASS
+        DiagLogger.updateLocationComponentActive(true)
+        DiagLogger.log("GPS", "enableLocation activated isChaseView=$isChaseView")
 
         val zoom = if (isChaseView) 18.0 else 16.0
         val tilt = if (isChaseView) 60.0 else 0.0
@@ -2728,3 +2863,142 @@ fun SaveFavoriteOverlay(
     }
 }
 
+private fun formatDebugAgo(timestampMs: Long, nowMs: Long): String {
+    if (timestampMs <= 0L) return "nunca"
+    val sec = ((nowMs - timestampMs).coerceAtLeast(0L)) / 1000L
+    return "hace ${sec}s"
+}
+
+private fun formatDebugNet(stat: DiagLogger.NetCallStat?, nowMs: Long): String {
+    if (stat == null) return "nunca"
+    val ago = formatDebugAgo(stat.timestampMs, nowMs)
+    val result = if (stat.ok) "OK" else "FAIL"
+    return "$ago [${stat.durationMs}ms] $result"
+}
+
+private fun readBatteryPercent(context: Context): Int {
+    return try {
+        val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        val prop = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+        if (prop in 0..100) {
+            prop
+        } else {
+            val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+            if (level >= 0 && scale > 0) (level * 100) / scale else -1
+        }
+    } catch (_: Exception) {
+        -1
+    }
+}
+
+@Composable
+fun DebugScreen(
+    onClose: () -> Unit
+) {
+    val context = LocalContext.current
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    var snapshot by remember { mutableStateOf(DiagLogger.snapshot()) }
+    var batteryPct by remember { mutableIntStateOf(readBatteryPercent(context)) }
+    var liveAvailMb by remember { mutableStateOf(0L) }
+    var liveTotalMb by remember { mutableStateOf(0L) }
+
+    LaunchedEffect(Unit) {
+        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        while (isActive) {
+            nowMs = System.currentTimeMillis()
+            snapshot = DiagLogger.snapshot()
+            batteryPct = readBatteryPercent(context)
+            try {
+                if (activityManager != null) {
+                    val memInfo = ActivityManager.MemoryInfo()
+                    activityManager.getMemoryInfo(memInfo)
+                    liveAvailMb = memInfo.availMem / (1024L * 1024L)
+                    liveTotalMb = memInfo.totalMem / (1024L * 1024L)
+                }
+            } catch (_: Exception) {
+                // fallback to snapshot memory values
+            }
+            delay(1000L)
+        }
+    }
+
+    val availMb = if (liveTotalMb > 0L) liveAvailMb else snapshot.memoryAvailMb
+    val totalMb = if (liveTotalMb > 0L) liveTotalMb else snapshot.memoryTotalMb
+    val uptimeSec = ((SystemClock.elapsedRealtime() - snapshot.appStartElapsedMs).coerceAtLeast(0L)) / 1000L
+    val uptimeStr = String.format(Locale.US, "%02d:%02d", uptimeSec / 60, uptimeSec % 60)
+    val latLonStr = if (snapshot.lastLat != null && snapshot.lastLon != null) {
+        String.format(Locale.US, "%.5f, %.5f", snapshot.lastLat, snapshot.lastLon)
+    } else {
+        "—"
+    }
+    val accuracyStr = snapshot.lastAccuracy?.let { String.format(Locale.US, "%.1f m", it) } ?: "—"
+    val locCompStr = if (snapshot.locationComponentActive) "active" else "inactive"
+    val batteryStr = if (batteryPct >= 0) "$batteryPct%" else "—"
+
+    val debugText = buildString {
+        appendLine("--- RETRO CAR DASH DEBUG ---")
+        appendLine()
+        appendLine("GPS")
+        appendLine("  last fix:        ${formatDebugAgo(snapshot.lastFixWallMs, nowMs)}")
+        appendLine("  total fixes:     ${snapshot.totalFixes}")
+        appendLine("  last lat/lon:    $latLonStr")
+        appendLine("  accuracy:        $accuracyStr")
+        appendLine("  location comp:   $locCompStr")
+        appendLine()
+        appendLine("NET")
+        appendLine("  last Photon:     ${formatDebugNet(snapshot.lastPhoton, nowMs)}")
+        appendLine("  last Nominatim:  ${formatDebugNet(snapshot.lastNominatim, nowMs)}")
+        appendLine("  last Valhalla:   ${formatDebugNet(snapshot.lastValhalla, nowMs)}")
+        appendLine()
+        appendLine("SYSTEM")
+        appendLine("  memory avail:    $availMb MB")
+        appendLine("  memory total:    $totalMb MB")
+        appendLine("  battery level:   $batteryStr")
+        appendLine("  app uptime:      $uptimeStr")
+        appendLine()
+        appendLine("LOG FILE")
+        appendLine("  path:            ${snapshot.logFilePath}")
+        append("  size:            ${snapshot.logFileSizeKb} KB")
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(androidx.compose.ui.graphics.Color.Black)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
+            .padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+        ) {
+            Text(
+                text = debugText,
+                style = DashTextStyles.white(14).copy(lineHeight = 20.sp)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        DisplayBox(
+            modifier = Modifier.clickable(onClick = onClose),
+            horizontalPadding = 32,
+            verticalPadding = 12,
+            cornerRadius = 6
+        ) {
+            Text(
+                text = "CERRAR",
+                style = DashTextStyles.accent(18)
+            )
+        }
+    }
+}

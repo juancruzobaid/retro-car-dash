@@ -55,13 +55,15 @@ retro-car-dash/
         ├── res/                   Recursos estándar
         └── java/com/cpobaid/retrocardash/
             ├── MainActivity.kt    Monolito de UI + helpers
-            └── data/
-                ├── Favorite.kt    Room Entity
-                ├── FavoriteDao.kt Room DAO
-                └── AppDatabase.kt Room Database singleton
+            ├── data/
+            │   ├── Favorite.kt    Room Entity
+            │   ├── FavoriteDao.kt Room DAO
+            │   └── AppDatabase.kt Room Database singleton
+            └── diag/
+                └── DiagLogger.kt  Logger thread-safe a archivo + snapshot para DebugScreen
 ```
 
-**Nota sobre el archivo único:** ahora existe un package `data/` aparte para la capa de persistencia con Room (`Favorite`, `FavoriteDao`, `AppDatabase`), mientras que `MainActivity.kt` sigue siendo el monolito de UI; split adicional cuando supere ~2500 líneas o se ejecute la Fase 2 de refactor.
+**Nota sobre el archivo único:** ahora existen packages `data/` (persistencia con Room) y `diag/` (`DiagLogger`), mientras que `MainActivity.kt` sigue siendo el monolito de UI; split adicional cuando se ejecute la Fase 2 de refactor.
 
 ## Organización interna de `MainActivity.kt`
 
@@ -161,3 +163,15 @@ Cuando Valhalla devuelve el array `lanes` en la próxima maniobra y hay al menos
 - **God:** `padding top = 0`, `padding bottom = barHeight` → dot centrado en área visible, tilt 0°, zoom 16.
 - Toggle: tap en el mapa.
 - Forzado automático a Chase: al arrancar (primer GPS fix) y al setear ruta nueva.
+
+## Debug e instrumentación
+
+- **Logger persistente (`DiagLogger`):** corre siempre y no se desactiva (overhead mínimo: escritura en hilo dedicado single-thread, solo loguea fixes GPS cuando cambia `location.time`, memoria cada 30s y eventos de red/errores/watchdog).
+- **Ruta del archivo de log:** `/sdcard/Android/data/com.cpobaid.retrocardash/files/retrocardash_debug.log` (resuelto vía `context.getExternalFilesDir(null)` sin requerir permisos adicionales en Android 10+). Rota automáticamente al superar 5 MB renombrando a `retrocardash_debug.log.1`.
+- **Extracción por ADB:**
+  ```bash
+  adb pull /sdcard/Android/data/com.cpobaid.retrocardash/files/retrocardash_debug.log
+  ```
+- **Pantalla de debug (`DebugScreen`):** accesible mediante **triple-tap en la esquina superior izquierda** (zona invisible de 80dp × 80dp). Muestra en tiempo real (refresco cada 1s) estado del GPS, última llamada a Photon/Nominatim/Valhalla, memoria disponible/total, batería, uptime y tamaño/ruta del log.
+- **Watchdog GPS:** chequea cada 10s la edad del último fix real; si supera 30s sin updates, desactiva y vuelve a activar el `LocationComponent` de MapLibre.
+
