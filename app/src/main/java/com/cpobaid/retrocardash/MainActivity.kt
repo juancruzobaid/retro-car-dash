@@ -986,7 +986,7 @@ fun MapScreen(modifier: Modifier = Modifier) {
                                                 .clickable {
                                                     val addr = formatSearchResultAddress(result)
                                                     saveFavoriteFrom = SaveFavoriteContext.FromSearch(result)
-                                                    favoriteNameInput = result.shortName.ifBlank { addr }
+                                                    favoriteNameInput = result.shortName.ifBlank { addr }.uppercase(Locale.getDefault())
                                                 },
                                             contentAlignment = Alignment.Center
                                         ) {
@@ -1130,7 +1130,7 @@ fun MapScreen(modifier: Modifier = Modifier) {
                             val addr = longPressAddress?.takeIf { it.isNotBlank() }
                                 ?: "Punto (${String.format(Locale.getDefault(), "%.5f", point.latitude)}, ${String.format(Locale.getDefault(), "%.5f", point.longitude)})"
                             saveFavoriteFrom = SaveFavoriteContext.FromLongPress(point.latitude, point.longitude, addr)
-                            favoriteNameInput = addr
+                            favoriteNameInput = addr.uppercase(Locale.getDefault())
                             longPressPoint = null
                             longPressAddress = null
                         },
@@ -1495,8 +1495,14 @@ fun MapScreen(modifier: Modifier = Modifier) {
                 favorite = fav,
                 onConfirm = {
                     coroutineScope.launch {
-                        favoriteDao.delete(fav)
-                        favoriteToDelete = null
+                        try {
+                            withContext(Dispatchers.IO) {
+                                favoriteDao.delete(fav)
+                            }
+                            favoriteToDelete = null
+                        } catch (e: Exception) {
+                            Log.e("RetroCarDash", "Error al borrar favorito", e)
+                        }
                     }
                 },
                 onDismiss = { favoriteToDelete = null }
@@ -1524,19 +1530,25 @@ fun MapScreen(modifier: Modifier = Modifier) {
                                 formatSearchResultAddress(ctx.result)
                             )
                         }
-                        val finalName = favoriteNameInput.trim().ifEmpty {
-                            address.ifBlank { "Favorito sin nombre" }
+                        val finalName = favoriteNameInput.trim().uppercase(Locale.getDefault()).ifEmpty {
+                            address.ifBlank { "Favorito sin nombre" }.uppercase(Locale.getDefault())
                         }
-                        favoriteDao.insert(
-                            Favorite(
-                                name = finalName,
-                                address = address,
-                                latitude = lat,
-                                longitude = lon
-                            )
-                        )
-                        saveFavoriteFrom = null
-                        favoriteNameInput = ""
+                        try {
+                            withContext(Dispatchers.IO) {
+                                favoriteDao.insert(
+                                    Favorite(
+                                        name = finalName,
+                                        address = address,
+                                        latitude = lat,
+                                        longitude = lon
+                                    )
+                                )
+                            }
+                            saveFavoriteFrom = null
+                            favoriteNameInput = ""
+                        } catch (e: Exception) {
+                            Log.e("RetroCarDash", "Error al guardar favorito", e)
+                        }
                     }
                 },
                 onCancel = {
@@ -2400,7 +2412,7 @@ fun SaveFavoriteOverlay(
         Spacer(modifier = Modifier.weight(1f))
 
         CustomKeyboard(
-            onKeyPress = { ch -> onNameChange(nameInput + ch) },
+            onKeyPress = { ch -> onNameChange(nameInput + ch.uppercase(Locale.getDefault())) },
             onBackspace = {
                 if (nameInput.isNotEmpty()) {
                     onNameChange(nameInput.dropLast(1))

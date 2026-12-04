@@ -2,6 +2,18 @@
 
 > Entradas más recientes al principio. Cada entrega real suma una entrada con `Qué / Hecho / Pendiente / Refs`.
 
+## 2026-12-04 — Fix: Room en IO thread + uppercase en input de favoritos
+
+**Qué:** corregir dos bugs del feature favoritos v1.
+
+**Hecho:**
+- Bug 1 (crash al guardar): envueltas las llamadas a `favoriteDao.insert()` y `favoriteDao.delete()` en `withContext(Dispatchers.IO)` + try/catch con Log.e. El DAO suspend generado por KSP en esta combinación de versiones no estaba ruteando a IO internamente.
+- Bug 2 (mayúsculas): forzado uppercase automático en el input de nombre de favorito. El CustomKeyboard no tiene tecla Shift por diseño (all-caps retro), así que el onChar y los prellenados ahora aplican `.uppercase(Locale.getDefault())` siempre.
+
+**Refs:** commit nuevo.
+
+---
+
 ## 2026-12-03 — Fix KSP2 bytecode compilation (Java 17 toolchain + non-suspend Room DAO)
 
 **Qué:** resolver el error de compilación de `:app:kspDebugKotlin` (`unexpected jvm signature V`) configurando Java 17 toolchain en Gradle y adaptando la interfaz `FavoriteDao` para KSP2.
