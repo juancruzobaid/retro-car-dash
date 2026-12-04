@@ -1546,6 +1546,7 @@ fun MapScreen(modifier: Modifier = Modifier) {
                             }
                             saveFavoriteFrom = null
                             favoriteNameInput = ""
+                            showFavorites = true
                         } catch (e: Exception) {
                             Log.e("RetroCarDash", "Error al guardar favorito", e)
                         }
@@ -2061,13 +2062,14 @@ fun DisplayBox(
     horizontalPadding: Int = 10,
     verticalPadding: Int = 6,
     cornerRadius: Int = 4,
+    contentAlignment: Alignment = Alignment.Center,
     content: @Composable () -> Unit
 ) {
     Box(
         modifier = modifier
             .background(DashColors.DISPLAY_BG, RoundedCornerShape(cornerRadius.dp))
             .padding(horizontal = horizontalPadding.dp, vertical = verticalPadding.dp),
-        contentAlignment = Alignment.Center
+        contentAlignment = contentAlignment
     ) {
         content()
     }
@@ -2205,27 +2207,31 @@ fun FavoritesScreen(
                         DisplayBox(
                             modifier = Modifier
                                 .weight(0.3f)
-                                .fillMaxHeight()
+                                .fillMaxHeight(),
+                            contentAlignment = Alignment.CenterEnd
                         ) {
                             Text(
                                 text = distanceText,
                                 style = DashTextStyles.accent(18),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center
+                                textAlign = TextAlign.End,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                         DisplayBox(
                             modifier = Modifier
                                 .weight(0.7f)
-                                .fillMaxHeight()
+                                .fillMaxHeight(),
+                            contentAlignment = Alignment.CenterStart
                         ) {
                             Text(
                                 text = fav.name.uppercase(Locale.getDefault()),
                                 style = DashTextStyles.accent(18),
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center
+                                textAlign = TextAlign.Start,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }

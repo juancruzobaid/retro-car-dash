@@ -2,6 +2,18 @@
 
 > Entradas más recientes al principio. Cada entrega real suma una entrada con `Qué / Hecho / Pendiente / Refs`.
 
+## 2026-12-04 — UX favoritos: abrir lista tras guardar + alinear columnas
+
+**Qué:** dos pulidos de UX en el feature favoritos v1.
+
+**Hecho:**
+- Tras guardar un favorito, el `SaveFavoriteOverlay` ahora setea `showFavorites = true` además de limpiar su propio estado, así el usuario queda viendo su nuevo favorito en la lista.
+- En `FavoritesScreen`, la columna izquierda (distancia) alinea el texto a la derecha y la columna derecha (nombre) alinea el texto a la izquierda, con los textos "pegados" al medio para mejor legibilidad.
+
+**Refs:** commit nuevo.
+
+---
+
 ## 2026-12-04 — Fix: Room en IO thread + uppercase en input de favoritos
 
 **Qué:** corregir dos bugs del feature favoritos v1.
