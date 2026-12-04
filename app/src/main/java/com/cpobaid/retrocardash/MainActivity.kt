@@ -44,6 +44,11 @@ import androidx.compose.material.icons.filled.Straight
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TurnLeft
 import androidx.compose.material.icons.filled.TurnRight
+import androidx.compose.material.icons.filled.TurnSharpLeft
+import androidx.compose.material.icons.filled.TurnSharpRight
+import androidx.compose.material.icons.filled.TurnSlightLeft
+import androidx.compose.material.icons.filled.TurnSlightRight
+import androidx.compose.material.icons.filled.UTurnLeft
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.collectAsState
@@ -212,7 +217,15 @@ data class ManeuverPoint(
     val lon: Double,
     val distanceToNextMeters: Double,
     val type: Int,
-    val beginShapeIndex: Int
+    val beginShapeIndex: Int,
+    val lanes: List<Lane>? = null
+)
+
+data class Lane(
+    val directions: Int,
+    val valid: Boolean,
+    val active: Boolean,
+    val activeDirection: Int?
 )
 
 data class RouteResult(
@@ -1202,6 +1215,24 @@ fun MapScreen(modifier: Modifier = Modifier) {
             }
         }
 
+        // Lane guidance overlay above the left maneuver box of the bottom bar
+        if (routeGeometry.isNotEmpty()) {
+            val nextLanes = routeManeuvers.getOrNull(nextManeuverIndex)?.lanes
+            if (!nextLanes.isNullOrEmpty() && nextLanes.any { it.valid || it.active }) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth(0.5f)
+                        .padding(bottom = BAR_HEIGHT_WITH_ROUTE_DP.dp)
+                ) {
+                    LaneGuidanceRow(
+                        lanes = nextLanes,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+
         // Unified Bottom Panel (conditional structure based on active route)
         if (routeGeometry.isNotEmpty() && nextManeuverIndex < routeManeuvers.size) {
             // ====================================================
@@ -1795,6 +1826,24 @@ private suspend fun fetchRoute(
                                 val beginShapeIndex = maneuver.optInt("begin_shape_index", -1)
                                 val lengthManeuver = maneuver.optDouble("length", 0.0) // km to next maneuver
                                 val type = maneuver.optInt("type", 0)
+                                val lanesJson = maneuver.optJSONArray("lanes")
+                                val lanesList: List<Lane>? = if (lanesJson != null) {
+                                    buildList {
+                                        for (j in 0 until lanesJson.length()) {
+                                            val l = lanesJson.optJSONObject(j) ?: continue
+                                            add(
+                                                Lane(
+                                                    directions = l.optInt("directions", 0),
+                                                    valid = l.optBoolean("valid", false),
+                                                    active = l.optBoolean("active", false),
+                                                    activeDirection = if (l.has("active_direction") && !l.isNull("active_direction")) {
+                                                        l.optInt("active_direction")
+                                                    } else null
+                                                )
+                                            )
+                                        }
+                                    }
+                                } else null
                                 if (instruction.isNotBlank()) {
                                     instructions.add(instruction)
                                     if (beginShapeIndex >= 0 && beginShapeIndex < geometry.size) {
@@ -1806,7 +1855,8 @@ private suspend fun fetchRoute(
                                                 lon = point.longitude,
                                                 distanceToNextMeters = lengthManeuver * 1000.0,
                                                 type = type,
-                                                beginShapeIndex = beginShapeIndex
+                                                beginShapeIndex = beginShapeIndex,
+                                                lanes = lanesList
                                             )
                                         )
                                     }
@@ -1874,6 +1924,54 @@ private fun maneuverIcon(type: Int): ImageVector = when (type) {
     25 -> Icons.Filled.SwapHoriz                         // merge
     4, 5, 6 -> Icons.Filled.Flag                         // destination variants
     else -> Icons.Filled.Straight
+}
+
+// Maps Valhalla lane direction bitmask to a Material icon.
+// Bitmask: 1=kNone, 2=kThrough, 4=kSharpLeft, 8=kSharpRight,
+// 16=kLeft, 32=kRight, 64=kSlightLeft, 128=kSlightRight, 256=kReverse.
+// Note: Material Icons turn arrows are physical direction icons, so they live in
+// Icons.Filled.* (not Icons.AutoMirrored.Filled.*).
+private fun laneIcon(bitmask: Int): ImageVector = when {
+    bitmask and 2 != 0 -> Icons.Filled.Straight             // kThrough
+    bitmask and 4 != 0 -> Icons.Filled.TurnSharpLeft        // kSharpLeft
+    bitmask and 8 != 0 -> Icons.Filled.TurnSharpRight       // kSharpRight
+    bitmask and 16 != 0 -> Icons.Filled.TurnLeft            // kLeft
+    bitmask and 32 != 0 -> Icons.Filled.TurnRight           // kRight
+    bitmask and 64 != 0 -> Icons.Filled.TurnSlightLeft      // kSlightLeft
+    bitmask and 128 != 0 -> Icons.Filled.TurnSlightRight    // kSlightRight
+    bitmask and 256 != 0 -> Icons.Filled.UTurnLeft          // kReverse
+    else -> Icons.Filled.Straight                           // fallback
+}
+
+/** Elige la dirección a dibujar para un lane dado. */
+private fun laneDisplayDirection(lane: Lane): Int =
+    lane.activeDirection ?: lane.directions
+
+@Composable
+fun LaneGuidanceRow(
+    lanes: List<Lane>,
+    modifier: Modifier = Modifier
+) {
+    val rendered = lanes.filter { it.valid || it.active }
+    if (rendered.isEmpty()) return
+    Row(
+        modifier = modifier
+            .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.7f))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        rendered.forEach { lane ->
+            val color = if (lane.active) DashColors.ACCENT else androidx.compose.ui.graphics.Color(0xFF666666)
+            val dir = laneDisplayDirection(lane)
+            Icon(
+                imageVector = laneIcon(dir),
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+    }
 }
 
 private fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {

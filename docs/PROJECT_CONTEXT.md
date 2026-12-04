@@ -154,6 +154,9 @@ Loop cada 500ms:
 3. Si no hay ninguna adelante, muestra el destino (tipos 4/5/6).
 4. Distancia por haversine al punto de la maniobra.
 
+### Lane guidance
+Cuando Valhalla devuelve el array `lanes` en la próxima maniobra y hay al menos un carril `valid` o `active`, `LaneGuidanceRow` se dibuja como overlay sobre el panel izquierdo (50% ancho, arriba del maneuver box de 96dp). Cada carril muestra una flecha (`active_direction` o fallback a `directions`) mapeada por bitmask via `laneIcon()`: rojo `DashColors.ACCENT` para carriles `active` y gris (`#666666`) para carriles solo `valid`.
+
 ### Chase vs God View
 - **Chase (default):** `padding top = 0.6 × visibleHeight`, `padding bottom = barHeight` → dot al 80% desde arriba del área visible, tilt 60°, zoom 18.
 - **God:** `padding top = 0`, `padding bottom = barHeight` → dot centrado en área visible, tilt 0°, zoom 16.

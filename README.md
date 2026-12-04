@@ -28,6 +28,7 @@ Zero Google Play Services dependency. Works on a de-Googled Android tablet (F-Dr
   - ETA + total time + distance displayed.
   - Next maneuver with vector icons (TurnLeft, TurnRight, Straight, Flag, etc.), distance to it ("A 250 m"), and instruction text up to 2 lines.
   - Correct "next maneuver" logic using Valhalla's `begin_shape_index` relative to user's closest point on the route (skips "start" maneuver types).
+- 🛣️ **Lane guidance visual**: carriles de la próxima maniobra mostrados como fila de flechas sobre el maneuver box, resaltando los recomendados por Valhalla.
 
 ### Voice
 - 🔊 **Text-to-Speech turn-by-turn** in Argentine Spanish (es-AR):
@@ -112,7 +113,7 @@ Zero Google Play Services dependency. Works on a de-Googled Android tablet (F-Dr
 | v0.2 | UX pulida: custom keyboard, voice, layout unificado | ✅ |
 | v0.3 | Favoritos / saved destinations | ✅ |
 | v0.4 | Mapas offline PMTiles + toggle online/offline | ⏳ |
-| v0.5 | Lane guidance visual | ⏳ |
+| v0.5 | Lane guidance visual | ✅ |
 | v0.6 | OBD-II via OBDLink CX (BLE) — engine telemetry | ⏳ hardware |
 | v0.7 | Rear camera support | ⏳ hardware |
 | v0.8 | Blaupunkt Frankfurt RCM 82 stereo integration | ⏳ hardware |

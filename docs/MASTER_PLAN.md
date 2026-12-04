@@ -37,7 +37,7 @@ Fase 1 **completa en escritorio/emulador**. Pendiente de validar en calle.
 | **v0.3 Favoritos** | Destinos guardados (casa, trabajo, abuela) con nombre custom | ✅ hecha (2026-12-03) |
 | **v0.3.1 Last-known-location** | Cache de última posición GPS en SharedPreferences para distancias de favoritos sin fix fresco | ✅ hecha |
 | **v0.4 Mapas offline** | Toggle online/offline + PMTiles Argentina generado y copiado a tablet | pendiente |
-| **v0.5 Lane guidance** | Flechitas de carril en la barra de próxima maniobra (datos ya en Valhalla) | pendiente |
+| **v0.5 Lane guidance** | Flechitas de carril en la barra de próxima maniobra (datos ya en Valhalla) | ✅ hecha (2026-12-04) |
 | **v0.6 OBD integration** | OBDLink CX BLE → datos del motor en pantalla (RPM, temp, voltaje) | pendiente hardware |
 | **v0.7 Camera rear** | Soporte cámara trasera USB cuando engrana marcha atrás | pendiente hardware |
 | **v0.8 Blaupunkt integration** | Control del estéreo Blaupunkt Frankfurt RCM 82 | pendiente hardware |
@@ -45,6 +45,7 @@ Fase 1 **completa en escritorio/emulador**. Pendiente de validar en calle.
 
 ## Backlog menor
 
+- Lane guidance con iconos compuestos (un carril con varias flechas simultáneas)
 - Iconos y categorías para favoritos
 - Sync de favoritos con fuente externa (Google Maps, otro)
 - Dirección contínua en ruta larga → probar con dirección de instrucción muy larga para validar 2 líneas de texto

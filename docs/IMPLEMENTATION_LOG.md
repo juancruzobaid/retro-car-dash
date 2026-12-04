@@ -2,6 +2,25 @@
 
 > Entradas más recientes al principio. Cada entrega real suma una entrada con `Qué / Hecho / Pendiente / Refs`.
 
+## 2026-12-04 — v0.5: Lane guidance visual
+
+**Qué:** mostrar los carriles de la próxima maniobra como una fila de iconos de flechas arriba del maneuver box del bottom bar, con los carriles recomendados en rojo ACCENT y los válidos pero no recomendados en gris.
+
+**Hecho:**
+- Nueva data class `Lane` (directions, valid, active, activeDirection).
+- Campo opcional `lanes: List<Lane>?` en `ManeuverPoint`.
+- Parseo de `lanes` en `fetchRoute` (optJSONArray, defensivo, sin crashear si falta).
+- Helpers `laneIcon(bitmask)` que mapea bits de Valhalla a ImageVector de Material, y `laneDisplayDirection(lane)` que elige la dirección a dibujar.
+- Composable `LaneGuidanceRow` que renderiza los carriles filtrando los irrelevantes (ni valid ni active).
+- Integración en `MapScreen`: overlay BottomStart con width 50% posicionado encima del maneuver box cuando hay ruta y lanes renderables.
+
+**Pendiente (backlog v0.5.1):**
+- Iconos compuestos para lanes que permiten múltiples direcciones a la vez (hoy se muestra solo la activa).
+
+**Refs:** commit nuevo.
+
+---
+
 ## 2026-12-04 — v0.3.1: last-known-location cache para distancias de favoritos
 
 **Qué:** antes, si la app arrancaba sin GPS fresco los favoritos aparecían ordenados alfabéticamente aunque la posición del auto no hubiera cambiado. Ahora se persiste la última posición conocida y se usa como fallback.
