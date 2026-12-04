@@ -2,6 +2,20 @@
 
 > Entradas más recientes al principio. Cada entrega real suma una entrada con `Qué / Hecho / Pendiente / Refs`.
 
+## 2026-12-03 — Upgrade Kotlin & KSP for AGP 9 JVM signature compatibility
+
+**Qué:** actualizar versiones de Kotlin (2.1.20) y KSP (2.1.20-1.0.31) en `gradle/libs.versions.toml` para resolver el fallo de `:app:kspDebugKotlin` (`unexpected jvm signature V`) producido por la incompatibilidad de KSP 2.0.x con el bytecode de AGP 9.
+
+**Hecho:**
+- Actualizado `kotlin = "2.1.20"` y `ksp = "2.1.20-1.0.31"` en `gradle/libs.versions.toml`.
+- Gradle Sync ejecutado con éxito.
+
+**Pendiente:** Ninguno.
+
+**Refs:** `gradle/libs.versions.toml`.
+
+---
+
 ## 2026-12-03 — Fix AGP 9 + KSP sourceSets compatibility
 
 **Qué:** agregar `android.disallowKotlinSourceSets=false` en `gradle.properties` para desactivar el bloqueo de AGP 9 a `kotlin.sourceSets` que KSP necesita para registrar archivos generados.
