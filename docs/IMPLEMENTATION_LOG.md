@@ -2,6 +2,20 @@
 
 > Entradas más recientes al principio. Cada entrega real suma una entrada con `Qué / Hecho / Pendiente / Refs`.
 
+## 2026-12-03 — Fix AGP 9 + KSP sourceSets compatibility
+
+**Qué:** agregar `android.disallowKotlinSourceSets=false` en `gradle.properties` para desactivar el bloqueo de AGP 9 a `kotlin.sourceSets` que KSP necesita para registrar archivos generados.
+
+**Hecho:**
+- Agregado `android.disallowKotlinSourceSets=false` al final de `gradle.properties`.
+- Gradle Sync ejecutado con éxito.
+
+**Pendiente:** Ninguno.
+
+**Refs:** `gradle.properties`.
+
+---
+
 ## 2026-12-03 — Favoritos v1 (Room, acceso desde buscador, agregar desde long-press y search)
 
 **Qué:** implementar v0.3 de favoritos. Persistencia local con Room, acceso desde el panel derecho del buscador, dos puntos de agregado (long-press y search result), lista ordenada por cercanía (fallback alfabético), input de nombre custom opcional.
