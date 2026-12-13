@@ -79,7 +79,7 @@ En orden de aparición:
    - `LaunchedEffect` y `DisposableEffect` para GPS, TTS, routing, reverse geocode
    - El `Box` con `AndroidView(MapView)` + overlays
    - El `ModalBottomSheet` del buscador con `CustomKeyboard`
-6. **`applyChaseView` helper** — fuerza Chase View con padding 80-20%
+6. **`applyChaseView` / `applyGodView` helpers** — configuran Chase View (80-20%, `TRACKING_GPS`) y God View (`TRACKING`) con tracking nativo puro
 7. **`searchPlaces`** — llama a Photon
 8. **`fetchRoute`** — llama a Valhalla
 9. **`decodePolyline`** — decode precision 6 de la geometry de Valhalla
@@ -159,10 +159,12 @@ Loop cada 500ms:
 Cuando Valhalla devuelve el array `lanes` en la próxima maniobra y hay al menos un carril `valid` o `active`, `LaneGuidanceRow` se dibuja como overlay sobre el panel izquierdo (50% ancho, arriba del maneuver box de 96dp). Cada carril muestra una flecha (`active_direction` o fallback a `directions`) mapeada por bitmask via `laneIcon()`: rojo `DashColors.ACCENT` para carriles `active` y gris (`#666666`) para carriles solo `valid`.
 
 ### Chase vs God View
-- **Chase (default):** `padding top = 0.6 × visibleHeight`, `padding bottom = barHeight` → dot al 80% desde arriba del área visible, tilt 60°, zoom 18.
-- **God:** `padding top = 0`, `padding bottom = barHeight` → dot centrado en área visible, tilt 0°, zoom 16.
-- Toggle: tap en el mapa.
-- Forzado automático a Chase: al arrancar (primer GPS fix) y al setear ruta nueva.
+- **Tracking nativo puro (MapLibre `LocationComponent`):** el seguimiento de posición y rumbo lo maneja MapLibre directamente (`RenderMode.GPS`, puck con flecha de dirección), sin `animateCamera` manual que compita con el tracking.
+- **Chase (default, `applyChaseView`):** `padding top = 0.6 × visibleHeight`, `padding bottom = barHeight` → dot al 80% desde arriba del área visible; `CameraMode.TRACKING_GPS` + `zoomWhileTracking(18.0)` + `tiltWhileTracking(60.0)`.
+- **God (`applyGodView`):** `padding top = 0`, `padding bottom = barHeight` → dot centrado en área visible; `CameraMode.TRACKING` (sigue sin rotar) + `zoomWhileTracking(16.0)` + `tiltWhileTracking(0.0)`.
+- **Toggle:** tap en el mapa alterna entre `applyChaseView` y `applyGodView` (y cancela cualquier pausa manual pendiente).
+- **Pan manual (`OnMoveListener`):** al arrastrar el mapa pasa a `CameraMode.NONE` y pausa el tracking durante **10 segundos** (`cameraPauseEndMs`), tras lo cual un `LaunchedEffect` lo auto-reactiva en el modo activo (Chase o God).
+- **Forzado automático a Chase:** al arrancar (primer GPS fix) y al setear ruta nueva.
 
 ## Debug e instrumentación
 

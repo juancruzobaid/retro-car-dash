@@ -2,6 +2,25 @@
 
 > Entradas más recientes al principio. Cada entrega real suma una entrada con `Qué / Hecho / Pendiente / Refs`.
 
+## 2026-12-13 — Rediseño sistema de cámara/tracking GPS
+
+**Qué:** usuario reportó en calle que el dot se movía pero la cámara quedaba quieta, y que miraba "de costado" en vez de desde atrás. Diagnóstico: el código mezclaba tracking nativo de MapLibre con `animateCamera` manual (compitiendo entre sí), y el move listener apagaba el tracking al primer toque sin re-activarlo.
+
+**Hecho:**
+- `applyChaseView` migrado a tracking nativo puro: `cameraMode = TRACKING_GPS` + `renderMode = GPS` + `zoomWhileTracking(18)` + `tiltWhileTracking(60)`. Sin `animateCamera` que compita.
+- Nueva función `applyGodView` con mismo patrón pero `cameraMode = TRACKING` + tilt 0 + zoom 16.
+- `enableLocation` simplificado: removido `animateCamera` final, usa `zoomWhileTracking`/`tiltWhileTracking`.
+- `renderMode = COMPASS` cambiado a `GPS` en todo el proyecto (el puck ahora muestra flecha de dirección).
+- `OnMoveListener` rediseñado: en lugar de matar tracking para siempre, pausa 10s y se auto-reactiva vía nuevo `LaunchedEffect` que chequea cada 1s.
+- Map click listener toggle Chase/God simplificado para usar las nuevas funciones.
+- `GnssStatus.Callback` agregado: reporta satélites visibles/usados en fix al `DiagLogger` y al `DebugScreen` (ayuda a confirmar si problema de GPS es físico de posición de la tablet).
+
+**Pendiente:** de validar en calle con tablet en el torpedo (vista al parabrisas).
+
+**Refs:** commit nuevo.
+
+---
+
 ## 2026-12-04 — Instrumentación GPS/sistema + robustez
 
 **Qué:** Usuario reportó que la app se tilda en calle y pierde GPS sin que el indicador de satélite tachado se active. Paquete de diagnóstico + preventivo.

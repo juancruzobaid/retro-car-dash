@@ -92,7 +92,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
-import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.gestures.MoveGestureDetector
 import org.maplibre.android.location.LocationComponentActivationOptions
@@ -297,6 +296,7 @@ fun MapScreen(modifier: Modifier = Modifier) {
 
     var isChaseView by remember { mutableStateOf(true) }
     var initialChaseApplied by remember { mutableStateOf(false) }
+    var cameraPauseEndMs by remember { mutableStateOf(0L) }
     var currentSpeedKmh by remember { mutableIntStateOf(0) }
     var currentStreetName by remember { mutableStateOf<String?>(null) }
     var mapLibreMapInstance by remember { mutableStateOf<MapLibreMap?>(null) }
@@ -451,6 +451,67 @@ fun MapScreen(modifier: Modifier = Modifier) {
                 } catch (e: Exception) {
                     DiagLogger.error("WATCHDOG", "re-activate failed", e)
                 }
+            }
+        }
+    }
+
+    // Auto-reactiva el tracking después de 10s de pausa manual
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            delay(1_000L)
+            if (cameraPauseEndMs > 0L && System.currentTimeMillis() > cameraPauseEndMs) {
+                val map = mapLibreMapInstance
+                if (map != null && map.locationComponent.isLocationComponentActivated &&
+                    map.locationComponent.cameraMode == CameraMode.NONE
+                ) {
+                    if (isChaseView) {
+                        applyChaseView(map, context, routeGeometry.isNotEmpty())
+                    } else {
+                        applyGodView(map, context, routeGeometry.isNotEmpty())
+                    }
+                    DiagLogger.log("CAMERA", "tracking re-activated after pause")
+                }
+                cameraPauseEndMs = 0L
+            }
+        }
+    }
+
+    // Monitoreo de satélites GNSS visibles y usados en fix para diagnóstico
+    val locationManager = remember {
+        context.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager
+    }
+    val gnssCallback = remember {
+        object : android.location.GnssStatus.Callback() {
+            override fun onSatelliteStatusChanged(status: android.location.GnssStatus) {
+                val total = status.satelliteCount
+                var used = 0
+                for (i in 0 until total) {
+                    if (status.usedInFix(i)) used++
+                }
+                DiagLogger.updateSatellites(total, used)
+            }
+        }
+    }
+
+    DisposableEffect(hasLocationPermission) {
+        if (hasLocationPermission && locationManager != null &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        ) {
+            try {
+                @Suppress("DEPRECATION")
+                locationManager.registerGnssStatusCallback(
+                    gnssCallback,
+                    android.os.Handler(android.os.Looper.getMainLooper())
+                )
+            } catch (e: Exception) {
+                DiagLogger.error("GNSS", "register callback failed", e)
+            }
+        }
+        onDispose {
+            try {
+                locationManager?.unregisterGnssStatusCallback(gnssCallback)
+            } catch (e: Exception) {
+                DiagLogger.error("GNSS", "unregister callback failed", e)
             }
         }
     }
@@ -834,10 +895,11 @@ fun MapScreen(modifier: Modifier = Modifier) {
                         enableLocation(context, mapLibreMap, style, isChaseView)
                     } else {
                         mapLibreMap.locationComponent.isLocationComponentEnabled = true
-                        mapLibreMap.locationComponent.cameraMode = if (isChaseView) CameraMode.TRACKING_GPS else CameraMode.TRACKING
-                        mapLibreMap.locationComponent.renderMode = RenderMode.COMPASS
-                        val zoom = if (isChaseView) 18.0 else 16.0
-                        mapLibreMap.moveCamera(CameraUpdateFactory.zoomTo(zoom))
+                        if (isChaseView) {
+                            applyChaseView(mapLibreMap, context, routeGeometry.isNotEmpty())
+                        } else {
+                            applyGodView(mapLibreMap, context, routeGeometry.isNotEmpty())
+                        }
                     }
                 }
             }
@@ -935,13 +997,14 @@ fun MapScreen(modifier: Modifier = Modifier) {
                         }
                         streetLabelLayers = matchedSymbolLayers
 
-                        // Add move listener to switch CameraMode to NONE when user pans/drags manually
+                        // Pausa el tracking 10s cuando el usuario mueve el mapa manualmente
                         mapLibreMap.addOnMoveListener(object : MapLibreMap.OnMoveListener {
                             override fun onMoveBegin(detector: MoveGestureDetector) {
-                                if (mapLibreMap.locationComponent.isLocationComponentActivated &&
-                                    mapLibreMap.locationComponent.cameraMode != CameraMode.NONE
-                                ) {
-                                    mapLibreMap.locationComponent.cameraMode = CameraMode.NONE
+                                val lc = mapLibreMap.locationComponent
+                                if (lc.isLocationComponentActivated && lc.cameraMode != CameraMode.NONE) {
+                                    lc.cameraMode = CameraMode.NONE
+                                    cameraPauseEndMs = System.currentTimeMillis() + 10_000L
+                                    DiagLogger.log("CAMERA", "user pan detected, pausing tracking 10s")
                                 }
                             }
 
@@ -953,31 +1016,13 @@ fun MapScreen(modifier: Modifier = Modifier) {
                         mapLibreMap.addOnMapClickListener { _ ->
                             if (mapLibreMap.locationComponent.isLocationComponentActivated) {
                                 isChaseView = !isChaseView
-                                mapLibreMap.locationComponent.cameraMode =
-                                    if (isChaseView) CameraMode.TRACKING_GPS else CameraMode.TRACKING
-
-                                // Apply padding synchronously so animateCamera uses the new value
-                                val p = computeMapPadding(
-                                    context.resources.displayMetrics,
-                                    hasRoute = routeGeometry.isNotEmpty(),
-                                    isChaseView = isChaseView
-                                )
-                                mapLibreMap.setPadding(p[0], p[1], p[2], p[3])
-
-                                val location = mapLibreMap.locationComponent.lastKnownLocation
-                                val target = if (location != null)
-                                    LatLng(location.latitude, location.longitude)
-                                    else mapLibreMap.cameraPosition.target
-                                val bearing = if (isChaseView && location != null && location.hasBearing())
-                                    location.bearing.toDouble() else 0.0
-                                val tilt = if (isChaseView) 60.0 else 0.0
-                                val zoom = if (isChaseView) 18.0 else 16.0
-
-                                val cameraPosition = CameraPosition.Builder()
-                                    .target(target).zoom(zoom).tilt(tilt).bearing(bearing).build()
-                                mapLibreMap.animateCamera(
-                                    CameraUpdateFactory.newCameraPosition(cameraPosition), 1000
-                                )
+                                cameraPauseEndMs = 0L  // cancelar cualquier pausa pendiente
+                                if (isChaseView) {
+                                    applyChaseView(mapLibreMap, context, routeGeometry.isNotEmpty())
+                                } else {
+                                    applyGodView(mapLibreMap, context, routeGeometry.isNotEmpty())
+                                }
+                                DiagLogger.log("CAMERA", "map tapped, toggled to ${if (isChaseView) "Chase" else "God"}")
                             }
                             true
                         }
@@ -1825,9 +1870,9 @@ private fun applyChaseView(
     hasRoute: Boolean
 ) {
     if (!mapLibreMap.locationComponent.isLocationComponentActivated) return
+    val lc = mapLibreMap.locationComponent
 
-    mapLibreMap.locationComponent.cameraMode = CameraMode.TRACKING_GPS
-
+    // 1. Padding (una sola vez, antes del tracking)
     val p = computeMapPadding(
         context.resources.displayMetrics,
         hasRoute = hasRoute,
@@ -1835,22 +1880,41 @@ private fun applyChaseView(
     )
     mapLibreMap.setPadding(p[0], p[1], p[2], p[3])
 
-    val location = mapLibreMap.locationComponent.lastKnownLocation
-    val target = if (location != null)
-        LatLng(location.latitude, location.longitude)
-        else mapLibreMap.cameraPosition.target
-    val bearing = if (location != null && location.hasBearing())
-        location.bearing.toDouble() else 0.0
+    // 2. Tracking nativo: MapLibre maneja target + bearing automáticamente desde location
+    lc.cameraMode = CameraMode.TRACKING_GPS
+    lc.renderMode = RenderMode.GPS  // puck con flecha de dirección
 
-    val cameraPosition = CameraPosition.Builder()
-        .target(target)
-        .zoom(18.0)
-        .tilt(60.0)
-        .bearing(bearing)
-        .build()
-    mapLibreMap.animateCamera(
-        CameraUpdateFactory.newCameraPosition(cameraPosition), 1000
+    // 3. Zoom y tilt que se mantienen MIENTRAS sigue (no animateCamera, no compite)
+    lc.zoomWhileTracking(18.0, 1000L)
+    lc.tiltWhileTracking(60.0, 1000L)
+
+    DiagLogger.log("CAMERA", "applyChaseView (tracking native, zoom=18, tilt=60)")
+}
+
+@SuppressLint("MissingPermission")
+private fun applyGodView(
+    mapLibreMap: MapLibreMap,
+    context: Context,
+    hasRoute: Boolean
+) {
+    if (!mapLibreMap.locationComponent.isLocationComponentActivated) return
+    val lc = mapLibreMap.locationComponent
+
+    val p = computeMapPadding(
+        context.resources.displayMetrics,
+        hasRoute = hasRoute,
+        isChaseView = false
     )
+    mapLibreMap.setPadding(p[0], p[1], p[2], p[3])
+
+    // TRACKING = sigue al dot pero no rota con el heading
+    lc.cameraMode = CameraMode.TRACKING
+    lc.renderMode = RenderMode.GPS
+
+    lc.zoomWhileTracking(16.0, 1000L)
+    lc.tiltWhileTracking(0.0, 1000L)
+
+    DiagLogger.log("CAMERA", "applyGodView (tracking native, zoom=16, tilt=0)")
 }
 
 private suspend fun searchPlaces(
@@ -2253,25 +2317,19 @@ private fun enableLocation(
 
         locationComponent.activateLocationComponent(activationOptions)
         locationComponent.isLocationComponentEnabled = true
-        locationComponent.cameraMode = if (isChaseView) CameraMode.TRACKING_GPS else CameraMode.TRACKING
-        locationComponent.renderMode = RenderMode.COMPASS
-        DiagLogger.updateLocationComponentActive(true)
-        DiagLogger.log("GPS", "enableLocation activated isChaseView=$isChaseView")
 
+        // Modo de cámara + render
+        locationComponent.cameraMode = if (isChaseView) CameraMode.TRACKING_GPS else CameraMode.TRACKING
+        locationComponent.renderMode = RenderMode.GPS  // puck con flecha de dirección (ya no COMPASS)
+
+        // Zoom/tilt mediante tracking nativo (sin animateCamera que compita)
         val zoom = if (isChaseView) 18.0 else 16.0
         val tilt = if (isChaseView) 60.0 else 0.0
-        val location = locationComponent.lastKnownLocation
-        val target = if (location != null) LatLng(location.latitude, location.longitude) else mapLibreMap.cameraPosition.target
-        val bearing = if (isChaseView && location != null && location.hasBearing()) location.bearing.toDouble() else 0.0
+        locationComponent.zoomWhileTracking(zoom, 1000L)
+        locationComponent.tiltWhileTracking(tilt, 1000L)
 
-        val cameraPosition = CameraPosition.Builder()
-            .target(target)
-            .zoom(zoom)
-            .tilt(tilt)
-            .bearing(bearing)
-            .build()
-
-        mapLibreMap.animateCamera(CameraUpdateFactory.newCameraPosition(cameraPosition), 1000)
+        DiagLogger.updateLocationComponentActive(true)
+        DiagLogger.log("GPS", "enableLocation activated isChaseView=$isChaseView (tracking native)")
     }
 }
 
@@ -2941,6 +2999,7 @@ fun DebugScreen(
         appendLine("--- RETRO CAR DASH DEBUG ---")
         appendLine()
         appendLine("GPS")
+        appendLine("  satellites:      ${snapshot.satellitesUsed}/${snapshot.satellitesTotal} visibles")
         appendLine("  last fix:        ${formatDebugAgo(snapshot.lastFixWallMs, nowMs)}")
         appendLine("  total fixes:     ${snapshot.totalFixes}")
         appendLine("  last lat/lon:    $latLonStr")

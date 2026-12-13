@@ -67,6 +67,7 @@ Fase 1 **completa en escritorio/emulador**. Pendiente de validar en calle.
 - **Material Icons**: iconos de maniobra son vectoriales de Material (TurnLeft, TurnRight, Straight, Flag, etc.). No unicode arrows.
 - **Color centralizado**: `DashColors.ACCENT` único. Cambiar color = 2 líneas.
 - **80-20% para Chase View**: el centro visual del mapa está al 80% desde arriba del área visible (no 65% ni 50%). Da más espacio para ver la calle adelante.
+- **Cámara y heading por tracking nativo de MapLibre**: `cameraMode = TRACKING_GPS`/`TRACKING` + `zoomWhileTracking`/`tiltWhileTracking`. No se usa `animateCamera` para seguir al dot — compiten entre sí.
 - **Áreas táctiles 64dp**: todos los botones principales tienen área clickeable ≥48dp alto × 64dp ancho, para uso en auto con dedos.
 
 ## Dependencias externas

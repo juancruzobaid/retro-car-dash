@@ -32,6 +32,8 @@ object DiagLogger {
         val lastLon: Double?,
         val lastAccuracy: Float?,
         val locationComponentActive: Boolean,
+        val satellitesTotal: Int,
+        val satellitesUsed: Int,
         val lastPhoton: NetCallStat?,
         val lastNominatim: NetCallStat?,
         val lastValhalla: NetCallStat?,
@@ -63,6 +65,8 @@ object DiagLogger {
     private var lastLon: Double? = null
     private var lastAccuracy: Float? = null
     private var locationComponentActive: Boolean = false
+    private var satellitesTotal: Int = 0
+    private var satellitesUsed: Int = 0
 
     private var lastPhoton: NetCallStat? = null
     private var lastNominatim: NetCallStat? = null
@@ -161,6 +165,13 @@ object DiagLogger {
         }
     }
 
+    fun updateSatellites(total: Int, used: Int) {
+        synchronized(stateLock) {
+            satellitesTotal = total
+            satellitesUsed = used
+        }
+    }
+
     fun snapshot(): DiagSnapshot {
         val file = logFile
         val path = file?.absolutePath ?: "(uninitialized)"
@@ -177,6 +188,8 @@ object DiagLogger {
                 lastLon = lastLon,
                 lastAccuracy = lastAccuracy,
                 locationComponentActive = locationComponentActive,
+                satellitesTotal = satellitesTotal,
+                satellitesUsed = satellitesUsed,
                 lastPhoton = lastPhoton,
                 lastNominatim = lastNominatim,
                 lastValhalla = lastValhalla,
